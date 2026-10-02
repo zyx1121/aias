@@ -1,0 +1,34 @@
+# AIAS applications
+
+The TypeScript gateway preserves the existing Go model API and adds a curated Spaces catalog, application lifecycle, resource admission, and authenticated web-service routing. The first two packages are local adaptations of MagicPrompt and Anime Remove Background. Source and model revisions, licenses, and measured Hugging Face likes are in [NOTICE.md](NOTICE.md).
+
+Both run in CPU containers on Windows WSL 2. NVIDIA reuses the existing `aias` Docker daemon. Intel keeps native OpenVINO inference and uses the independent `aias-applications` distro for applications. Do not start another WSL Docker daemon concurrently. The original Intel model executable is not replaced by a standalone application-gateway deployment. Windows security settings remain enabled. A native Gradio trial was rejected by Application Control on a pandas extension, which is why the delivered application runtime is a Linux container.
+
+## Lifecycle
+
+`POST /api/v1/apps/{id}/start` installs the packaged immutable image, downloads pinned model artifacts into an app-specific volume, loads the model, warms it up, and marks the app ready after a private health check. Supported stages are preparation, download, load, ready, stopping, and failure. Repeated starts are idempotent; cancellation waits for owned work to stop. Stop retains the cache; uninstall removes only that application's labeled data volume. Desired running state survives gateway restarts. Failed cleanup retains the resource reservation. Periodic health checks remove stale ready states.
+
+The Windows host and Docker VM memory budgets are both checked. Application reservations and pending model starts share the host RAM budget. Each app has a four-core CPU limit, a 4 GiB memory and swap limit, a process limit, a read-only root filesystem, and an isolated writable data volume. No worker receives the Docker socket or the store's credentials. Models are never evicted by application admission.
+
+## Routing and authentication
+
+The gateway listens on Windows `127.0.0.1:11402`, forwarding model traffic to the existing Go service on port 11400 with its original Host header. Public portproxy forwards 11401 to 11402. Applications use `app-<id>.<node-domain>` and have no public worker ports. Local launches receive a separate loopback gateway port.
+
+Management requires the existing store login. Opening an app exchanges a 30-second, single-use ticket for an app-bound, HttpOnly cookie. Public cookies are Secure and host-only. App requests never forward the store cookie or inference Authorization header to the worker. Origins are checked, upstream Set-Cookie and CORS headers are discarded, and generated Gradio output URLs retain the public application host. These two packages use HTTP and SSE; WebSocket applications are not yet supported.
+
+The service signs into the local Go API using the development account for read-only resource accounting. If that account is changed, set `AIAS_ADMIN_USERNAME` and `AIAS_ADMIN_PASSWORD` in the gateway's protected service environment. These values are never forwarded to application containers. Browser authentication still uses the caller's own session.
+
+## Build and validate
+
+Run only on the development sandbox or CI:
+
+```sh
+npm ci
+npm test
+docker build -f Dockerfile -t aias-apps:development ..
+python3 test-image.py aias-apps:development
+```
+
+Run the image command from the repository root instead when using `-f apps/Dockerfile .`. `test-image.py` requires Pillow, creates uniquely named temporary containers and volumes, verifies unauthenticated rejection, actual prompt and PNG outputs, two cached starts, and concurrent requests, and cleans up only its own resources. The integration tests cover host/origin isolation, single-use app tickets, credential stripping, model proxy preservation, stop, restart, and uninstall. Windows MSI CI checks the packaged signed Node runtime, gateway, catalog, and launch page without provisioning WSL on the runner.
+
+The MSI contains a verified image archive, not model weights. Package updates use an immutable git-SHA image tag. Adding a Space requires reviewing its source and dependencies, pinning artifacts, porting cloud-specific behavior, and passing real inference and restart tests on the target hosts. Arbitrary Hub repositories never become executable configuration.

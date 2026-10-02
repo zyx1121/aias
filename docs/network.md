@@ -54,3 +54,12 @@ curl -o /dev/null -w '%{http_code}' https://nvidia.aias.zyx.tw/mcp
 ```
 
 Use the inference key with `/v1/models` and an actual chat/generation request on a model hostname. Check streaming, certificate validation, the preserved Host header, and a mismatched model rejection. A DNS record or successful git update alone does not prove deployment.
+
+
+## Application gateway (0.4)
+
+On nodes with the application gateway installed, update the existing public portproxy rule from `127.0.0.1:11400` to `127.0.0.1:11402`. The Node.js gateway forwards model traffic to Go on 11400 with the original Host header. Public DNS, TLS wildcard certificates, firewall source restrictions, and gateway upstream port 11401 stay the same. Update any gateway-repair task to restore port 11402, so a later reboot cannot silently bypass application routing.
+
+Applications use the reserved `app-` hostname prefix, for example `app-magicprompt.intel.aias.zyx.tw`. The existing wildcard certificate covers these names. Worker ports bind only to loopback; no firewall rule should expose the worker directly. Anonymous app access returns 401. The store issues a short-lived launch ticket and the application gateway replaces it with a host-only app cookie before redirecting to `/`. Generated assets, upload routes, and SSE stay on that application host. Only HTTP and SSE are supported in the initial packages.
+
+The service config is `C:\ProgramData\aias\applications.json`. It selects a loopback listen port, the existing Go port, a node domain, the owned WSL Docker distro, and an immutable application image. Put the same public node domain in `C:\ProgramData\aias\node.json` before provisioning the gateway. Keep the configuration and state under the existing administrator-owned directory. Local access starts at port 11402 and opens an isolated loopback application port.

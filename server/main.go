@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-var version = "0.3.0-dev.7"
+var version = "0.4.0-dev.1"
 var revision = "development"
 
 func env(key, fallback string) string {

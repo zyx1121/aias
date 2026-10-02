@@ -1,0 +1,7 @@
+export type Application = {id: string; title: string; description: string; space: string; revision: string; likes: number; license: string; ram_mib: number; disk_mib: number; runtime: string; phase: string; installed: boolean; error?: string; finished?: number; active_requests: number};
+export const applicationPhases: Record<string, string> = {preparing: "正在準備執行環境", dependencies: "正在安裝應用依賴", downloading: "正在下載模型檔案", loading: "正在載入模型與網頁服務", ready: "已準備完成", stopped: "已停止", stopping: "正在停止", error: "需要處理"};
+export const applicationBusy = (app: Application) => ["preparing", "dependencies", "downloading", "loading", "stopping"].includes(app.phase);
+export const applicationPage = (id: string) => `/application.html?id=${encodeURIComponent(id)}`;
+export function orderApplications(apps: Application[], query: string) {
+  return apps.filter(app => `${app.title} ${app.space} ${app.description}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => Number(b.phase === "ready") - Number(a.phase === "ready") || b.likes - a.likes);
+}

@@ -1,0 +1,104 @@
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createReadStream, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Recipe } from "./catalog.js";
+
+export type Runtime = {port: number; secret: string; active: number};
+export interface Engine {
+  memoryBudget(): Promise<number>;
+  ensure(signal: AbortSignal): Promise<void>;
+  prepare(recipe: Recipe, signal: AbortSignal): Promise<void>;
+  start(recipe: Recipe, secret: string, signal: AbortSignal): Promise<Runtime>;
+  stop(id: string): Promise<void>;
+  uninstall(id: string): Promise<void>;
+  ready(id: string, runtime: Runtime): Promise<boolean>;
+}
+export type DockerOptions = {root: string; distro?: string; image: string};
+const owner = "tw.zyx.aias.application";
+const name = (id: string) => `aias-app-${id}`;
+
+export class DockerEngine implements Engine {
+  private prepared?: Promise<void>;
+  constructor(readonly options: DockerOptions) {
+    if (!/^aias-apps:(sha-[a-f0-9]{40}|development)$/.test(options.image)) throw new Error("Invalid application image tag");
+  }
+  private command(args: string[], signal?: AbortSignal, input?: string, timeout = 20 * 60_000): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const command = this.options.distro ? "wsl.exe" : "docker";
+      const prefix = this.options.distro ? ["--distribution", this.options.distro, "--user", "root", "--exec", "docker"] : [];
+      const child = spawn(command, [...prefix, ...args], {windowsHide: true, signal, stdio: ["pipe", "pipe", "pipe"]});
+      let output = "";
+      const timer = setTimeout(() => child.kill(), timeout);
+      child.stdout.on("data", data => { if (output.length < 2 * 1024 * 1024) output += data.toString(); });
+      child.stderr.resume();
+      child.once("error", () => { clearTimeout(timer); reject(new Error(signal?.aborted ? "已取消。" : "Docker 執行環境無法啟動。")); });
+      child.once("close", code => { clearTimeout(timer); code === 0 ? resolve(output.trim()) : reject(new Error(signal?.aborted ? "已取消。" : "應用容器操作未完成，請查看執行記錄。")); });
+      child.stdin.on("error", () => {}); child.stdin.end(input);
+    });
+  }
+  private async inspect(container: string): Promise<Record<string, any> | undefined> {
+    const found = await this.command(["ps", "--all", "--filter", `name=^/${container}$`, "--format", "{{.ID}}"], undefined, undefined, 10000);
+    if (!found) return;
+    return (JSON.parse(await this.command(["inspect", container], undefined, undefined, 10000)) as Record<string, any>[])[0];
+  }
+  private async remove(id: string, suffix = "") {
+    const container = name(id) + suffix; const info = await this.inspect(container);
+    if (!info) return;
+    if (info.Config?.Labels?.[owner] !== id) throw new Error("容器名稱已被其他服務使用。");
+    await this.command(["rm", "--force", container], undefined, undefined, 30000);
+  }
+  async memoryBudget() { return Number(await this.command(["info", "--format", "{{.MemTotal}}"], undefined, undefined, 30000)) / (1024 * 1024); }
+  async ensure(signal: AbortSignal) {
+    this.prepared ??= (async () => {
+      await this.command(["info"], undefined, undefined, 30000);
+      try { await this.command(["image", "inspect", this.options.image], undefined, undefined, 10000); return; } catch { /* Load the exact packaged image on first installation. */ }
+      const archive = join(this.options.root, "runtime-image.tar.gz");
+      const expected = readFileSync(join(this.options.root, "runtime-image.sha256"), "utf8").trim().split(/\s+/)[0];
+      const hash = createHash("sha256"); for await (const chunk of createReadStream(archive)) hash.update(chunk);
+      if (hash.digest("hex") !== expected) throw new Error("應用執行環境檔案校驗失敗。");
+      const source = this.options.distro ? archive.replace(/^([A-Za-z]):[\\/]/, (_, drive: string) => `/mnt/${drive.toLowerCase()}/`).replaceAll("\\", "/") : archive;
+      await this.command(["load", "--input", source]);
+      await this.command(["image", "inspect", this.options.image], undefined, undefined, 10000);
+    })().catch(error => { this.prepared = undefined; throw error; });
+    await Promise.race([this.prepared, new Promise<never>((_, reject) => { if (signal.aborted) reject(new Error("已取消。")); else signal.addEventListener("abort", () => reject(new Error("已取消。")), {once: true}); })]);
+  }
+  private limits(recipe: Recipe) {
+    return ["--label", `${owner}=${recipe.id}`, "--memory", `${recipe.ram_mib}m`, "--memory-swap", `${recipe.ram_mib}m`, "--cpus", "4", "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m", "--mount", `type=volume,src=${name(recipe.id)},dst=/data`];
+  }
+  async prepare(recipe: Recipe, signal: AbortSignal) {
+    await this.command(["volume", "create", "--label", `${owner}=${recipe.id}`, name(recipe.id)], signal);
+    const volumes = JSON.parse(await this.command(["volume", "inspect", name(recipe.id)], signal));
+    if (volumes[0]?.Labels?.[owner] !== recipe.id) throw new Error("資料名稱已被其他服務使用。");
+    await this.remove(recipe.id, "-prepare");
+    signal.throwIfAborted();
+    await this.command(["run", "--rm", "--name", name(recipe.id) + "-prepare", ...this.limits(recipe), this.options.image, "prepare", recipe.worker, "--data", "/data"], signal);
+  }
+  async start(recipe: Recipe, secret: string, signal: AbortSignal): Promise<Runtime> {
+    await this.remove(recipe.id); signal.throwIfAborted();
+    await this.command(["run", "--detach", "--name", name(recipe.id), ...this.limits(recipe), "--publish", "127.0.0.1::7860", "--env-file", "/dev/stdin", this.options.image, "serve", recipe.worker, "--data", "/data", "--port", "7860"], signal, `AIAS_WORKER_SECRET=${secret}\n`);
+    const info = await this.inspect(name(recipe.id));
+    const port = Number(info?.NetworkSettings?.Ports?.["7860/tcp"]?.[0]?.HostPort);
+    if (!Number.isInteger(port) || port < 1024) throw new Error("無法取得應用連線埠。");
+    return {port, secret, active: 0};
+  }
+  async ready(id: string, runtime: Runtime) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${runtime.port}/health`, {headers: {"x-aias-worker": runtime.secret}, signal: AbortSignal.timeout(2000)});
+      return response.ok && (await response.json() as {ready?: boolean}).ready === true;
+    } catch {
+      const info = await this.inspect(name(id));
+      if (!info?.State?.Running) throw new Error("應用初始化或執行失敗，請重試。詳細原因已記錄在容器記錄。");
+      return false;
+    }
+  }
+  async stop(id: string) { await this.remove(id, "-prepare"); await this.remove(id); }
+  async uninstall(id: string) {
+    await this.stop(id);
+    const found = await this.command(["volume", "ls", "--filter", `name=^${name(id)}$`, "--format", "{{.Name}}"], undefined, undefined, 10000);
+    if (!found) return;
+    const volumes = JSON.parse(await this.command(["volume", "inspect", name(id)]));
+    if (volumes[0]?.Labels?.[owner] !== id) throw new Error("資料不屬於這個應用。");
+    await this.command(["volume", "rm", name(id)], undefined, undefined, 30000);
+  }
+}

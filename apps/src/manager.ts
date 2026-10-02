@@ -1,0 +1,148 @@
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, statfsSync } from "node:fs";
+import { join } from "node:path";
+import { freemem, totalmem } from "node:os";
+import { catalog, getRecipe, recipeVersion, type Recipe } from "./catalog.js";
+import type { Engine, Runtime } from "./engine.js";
+
+export type Phase = "stopped" | "preparing" | "dependencies" | "downloading" | "loading" | "ready" | "stopping" | "error";
+export type Entry = {id: string; installed: boolean; desired: boolean; phase: Phase; error?: string; version?: string; finished?: number};
+export type ModelState = {gpu?: {backend?: string}; deployments: {alias: string; ram_mib: number; phase: string}[]};
+export type Options = {state: string; engine: Engine; modelState: () => Promise<ModelState>; hostMemory?: () => {total: number; free: number}};
+const mib = 1024 * 1024;
+const activePhases = new Set<Phase>(["preparing", "dependencies", "downloading", "loading", "ready", "stopping"]);
+
+export class AppManager {
+  entries = new Map<string, Entry>();
+  running = new Map<string, Runtime>();
+  private attempts = new Map<string, {controller: AbortController; task: Promise<void>}>();
+  private serial: Promise<unknown> = Promise.resolve();
+  private closing = false;
+  private restoring = true;
+  private reconciling = false;
+  private healthFailures = new Map<string, number>();
+  constructor(readonly options: Options) {
+    mkdirSync(options.state, {recursive: true});
+    const file = join(options.state, "applications.json");
+    if (existsSync(file)) for (const row of JSON.parse(readFileSync(file, "utf8")) as Entry[]) if (getRecipe(row.id)) this.entries.set(row.id, {...row, phase: row.desired || activePhases.has(row.phase) ? "stopping" : "stopped"});
+  }
+  list() { return catalog.map(recipe => ({...recipe, ...(this.entries.get(recipe.id) ?? {phase: "stopped", installed: false}), active_requests: this.running.get(recipe.id)?.active ?? 0})); }
+  exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.serial.then(work); this.serial = result.catch(() => {}); return result;
+  }
+  private save() {
+    const path = join(this.options.state, "applications.json");
+    writeFileSync(path + ".tmp", JSON.stringify([...this.entries.values()]), {mode: 0o600}); renameSync(path + ".tmp", path);
+  }
+  private phase(id: string, phase: Phase, error?: string) {
+    const row = this.entries.get(id)!; Object.assign(row, {phase, error});
+    if (phase === "ready" || phase === "error") row.finished = Date.now(); this.save();
+  }
+  reservation() { return catalog.filter(recipe => activePhases.has(this.entries.get(recipe.id)?.phase ?? "stopped")).reduce((sum, recipe) => sum + recipe.ram_mib, 0); }
+  async memoryFits(extra: number, modelID?: string, evict: string[] = [], kind: "application" | "model" = "application"): Promise<boolean> {
+    const state = await this.options.modelState();
+    const models = state.deployments.filter(row => ["installing", "starting", "ready", "stopping", "unhealthy"].includes(row.phase) && row.alias !== modelID && !evict.includes(row.alias)).reduce((sum, row) => sum + row.ram_mib, 0);
+    const pending = catalog.filter(recipe => ["preparing", "dependencies", "downloading", "loading"].includes(this.entries.get(recipe.id)?.phase ?? "")).reduce((sum, recipe) => sum + recipe.ram_mib, 0);
+    const containerBudget = await this.options.engine.memoryBudget();
+    const containerModels = state.gpu?.backend === "openvino" ? 0 : models;
+    const containerNeed = kind === "model" && state.gpu?.backend === "openvino" ? 0 : extra;
+    const host = this.options.hostMemory?.() ?? {total: totalmem() / mib, free: freemem() / mib};
+    return containerNeed + containerModels + this.reservation() + 1024 <= containerBudget && extra + models + this.reservation() + 4096 <= host.total && extra + pending + 2048 <= host.free;
+  }
+  async start(id: string): Promise<Entry> {
+    return this.exclusive(async () => {
+      if (this.closing) throw new Error("應用服務正在重新啟動，請稍後再試。");
+      if (this.restoring) throw new Error("正在恢復應用狀態，請稍後再試。");
+      const recipe = getRecipe(id); if (!recipe) throw new Error("找不到這個應用。");
+      const prior = this.entries.get(id); if (prior && activePhases.has(prior.phase)) return {...prior};
+      if (!await this.memoryFits(recipe.ram_mib)) throw new Error("記憶體不足，請先停止其他模型或應用。");
+      const installed = prior?.installed === true && prior.version === recipeVersion;
+      const pendingDisk = catalog.filter(item => ["preparing", "dependencies", "downloading"].includes(this.entries.get(item.id)?.phase ?? "")).reduce((sum, item) => sum + item.disk_mib, 0);
+      const disk = statfsSync(this.options.state);
+      if (disk.bavail * disk.bsize < ((installed ? 512 : recipe.disk_mib) + pendingDisk + 2048) * mib) throw new Error("磁碟空間不足。");
+      const entry: Entry = {id, installed, desired: true, phase: "preparing", version: recipeVersion}; this.entries.set(id, entry); this.save();
+      const controller = new AbortController();
+      const task = this.launch(recipe, controller.signal).catch(async error => {
+        try { await this.options.engine.stop(id); } catch { /* Keep the reservation until operator recovery if cleanup fails. */
+          this.phase(id, "stopping", "無法確認容器已停止，請重試停止操作。"); return;
+        }
+        this.running.delete(id);
+        if (!controller.signal.aborted && !this.closing) this.phase(id, "error", error instanceof Error ? error.message : "啟動失敗，請重試。");
+      });
+      this.attempts.set(id, {controller, task}); return {...entry};
+    });
+  }
+  private async launch(recipe: Recipe, signal: AbortSignal) {
+    const id = recipe.id;
+    await this.options.engine.ensure(signal); signal.throwIfAborted();
+    await this.options.engine.stop(id); signal.throwIfAborted();
+    if (!this.entries.get(id)?.installed) {
+      this.phase(id, "downloading"); await this.options.engine.prepare(recipe, signal); signal.throwIfAborted();
+      this.entries.get(id)!.installed = true; this.save();
+    }
+    this.phase(id, "loading");
+    const runtime = await this.options.engine.start(recipe, randomBytes(32).toString("hex"), signal); this.running.set(id, runtime);
+    const deadline = Date.now() + 5 * 60_000;
+    while (Date.now() < deadline && !signal.aborted && !this.closing) {
+      if (await this.options.engine.ready(id, runtime)) { signal.throwIfAborted(); this.phase(id, "ready"); return; }
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    signal.throwIfAborted(); throw new Error("載入應用逾時，請重試。");
+  }
+  async stop(id: string, uninstall = false) {
+    return this.exclusive(async () => {
+      const row = this.entries.get(id); if (!row) return;
+      if ((this.running.get(id)?.active ?? 0) > 0) throw new Error("應用正在處理請求，請完成後再停止。");
+      row.desired = false; this.phase(id, "stopping");
+      const attempt = this.attempts.get(id); attempt?.controller.abort();
+      await attempt?.task; await this.options.engine.stop(id); this.running.delete(id); this.attempts.delete(id);
+      if (uninstall) { await this.options.engine.uninstall(id); this.entries.delete(id); this.save(); }
+      else this.phase(id, "stopped");
+    });
+  }
+  async restore() {
+    const rows = [...this.entries.values()];
+    // Windows startup tasks can begin before Docker and the model service are ready.
+    const deadline = Date.now() + 120000;
+    while (rows.length && !this.closing) {
+      try { await this.options.engine.memoryBudget(); await this.options.modelState(); break; }
+      catch {
+        if (Date.now() >= deadline) break;
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+    if (this.closing) { this.restoring = false; return; }
+    const recoverable: Entry[] = [];
+    for (const row of rows) {
+      try { await this.options.engine.stop(row.id); this.phase(row.id, "stopped"); recoverable.push(row); }
+      catch { this.phase(row.id, "stopping", "請確認應用執行環境後重試停止。"); }
+    }
+    this.restoring = false;
+    if (this.closing) return;
+    for (const row of recoverable) if (row.desired && row.installed) await this.start(row.id).catch(error => this.phase(row.id, "error", error instanceof Error ? error.message : "請稍後重試啟動。"));
+  }
+  async reconcile() {
+    if (this.closing || this.restoring || this.reconciling) return;
+    this.reconciling = true;
+    try {
+      for (const [id, runtime] of this.running) {
+        if (this.entries.get(id)?.phase !== "ready") continue;
+        let failed = this.healthFailures.get(id) ?? 0;
+        try { failed = await this.options.engine.ready(id, runtime) ? 0 : failed + 1; } catch { failed = 3; }
+        this.healthFailures.set(id, failed);
+        if (failed >= 3) await this.exclusive(async () => {
+          if (this.running.get(id) !== runtime || this.entries.get(id)?.phase !== "ready") return;
+          this.phase(id, "stopping");
+          try { await this.options.engine.stop(id); this.running.delete(id); this.phase(id, "error", "應用服務已中斷，請重新啟動。"); }
+          catch { this.phase(id, "stopping", "無法確認容器已停止，請重試停止操作。"); }
+        });
+      }
+    } finally { this.reconciling = false; }
+  }
+  async close() {
+    this.closing = true;
+    for (const attempt of this.attempts.values()) attempt.controller.abort();
+    await Promise.allSettled([...this.attempts.values()].map(attempt => attempt.task));
+    await Promise.allSettled([...this.entries.keys()].map(id => this.options.engine.stop(id)));
+  }
+}

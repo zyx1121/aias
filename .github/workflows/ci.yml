@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: shellcheck wsl/bootstrap.sh decoder/decode.sh
+      - run: shellcheck wsl/bootstrap.sh apps/wsl-bootstrap.sh decoder/decode.sh
       - run: python3 -m py_compile mcp/server.py mcp/audio.py mcp/vram.py mcp/align.py nemo/server.py audio/server.py image/server.py openvino/worker.py
       - run: python3 -m unittest discover -s mcp -v
       - run: docker compose -f wsl/compose.yaml config -q
@@ -54,12 +54,60 @@ jobs:
           name: web-export
           path: web/out
 
+  applications:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/package-lock.json
+      - run: npm ci && npm test
+        working-directory: apps
+      - run: python3 -m py_compile apps/workers/*.py
+      - name: Record the application package revision
+        run: python3 -c 'import json, os; json.dump({"revision":os.environ["GITHUB_SHA"]},open("apps/build-info.json","w"))'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: applications
+          path: |
+            apps/dist
+            apps/workers
+            apps/requirements
+            apps/licenses
+            apps/NOTICE.md
+            apps/wsl-bootstrap.sh
+            apps/package.json
+            apps/build-info.json
+
+  application-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -f apps/Dockerfile -t aias-apps:sha-$GITHUB_SHA .
+      - run: pip install pillow==12.1.1
+      - name: Exercise real Space inference, isolation, and cached restarts
+        run: python3 apps/test-image.py aias-apps:sha-$GITHUB_SHA
+      - name: Package the tested application runtime
+        run: |
+          docker save aias-apps:sha-$GITHUB_SHA | gzip -1 > runtime-image.tar.gz
+          sha256sum runtime-image.tar.gz > runtime-image.sha256
+          printf 'aias-apps:sha-%s\n' "$GITHUB_SHA" > runtime-image-tag.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: application-image
+          path: |
+            runtime-image.tar.gz
+            runtime-image.sha256
+            runtime-image-tag.txt
+
   image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: docker build -f server/Dockerfile --build-arg REVISION="$GITHUB_SHA" -t aias-server:0.3.0-dev.7 -t aias-server:sha-$GITHUB_SHA .
-      - run: docker run -d -e AIAS_CATALOG_SCAN=off --name aias-ci -p 127.0.0.1:11400:11400 aias-server:0.3.0-dev.7
+      - run: docker build -f server/Dockerfile --build-arg REVISION="$GITHUB_SHA" -t aias-server:0.4.0-dev.1 -t aias-server:sha-$GITHUB_SHA .
+      - run: docker run -d -e AIAS_CATALOG_SCAN=off --name aias-ci -p 127.0.0.1:11400:11400 aias-server:0.4.0-dev.1
       - name: Exercise the actual Go and Next.js image
         run: |
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11400/health && break; sleep 1; done
@@ -77,7 +125,7 @@ jobs:
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -e '.result.tools | map(.name) | index("generate_image") != null'
       - name: Package the exact tested image
         run: |
-          docker save aias-server:0.3.0-dev.7 aias-server:sha-$GITHUB_SHA | gzip -1 > server-image.tar.gz
+          docker save aias-server:0.4.0-dev.1 aias-server:sha-$GITHUB_SHA | gzip -1 > server-image.tar.gz
           sha256sum server-image.tar.gz > server-image.sha256
           printf 'aias-server:sha-%s\n' "$GITHUB_SHA" > server-image-tag.txt
       - uses: actions/upload-artifact@v4
@@ -91,7 +139,7 @@ jobs:
         run: docker logs aias-ci
 
   installer:
-    needs: [go, web, image]
+    needs: [go, web, image, applications, application-image]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -111,6 +159,26 @@ jobs:
         with:
           name: web-export
           path: installer/payload/web
+      - uses: actions/download-artifact@v4
+        with:
+          name: applications
+          path: installer/payload/apps
+      - uses: actions/download-artifact@v4
+        with:
+          name: application-image
+          path: installer/payload/apps
+      - name: Package the signed Node.js runtime
+        shell: pwsh
+        run: |
+          $spec = Get-Content apps/node-windows.json -Raw | ConvertFrom-Json
+          $zip = "$env:RUNNER_TEMP/aias-node.zip"
+          Invoke-WebRequest $spec.url -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $spec.sha256) { throw 'Node.js checksum mismatch' }
+          Expand-Archive $zip "$env:RUNNER_TEMP/aias-node"
+          $root = Get-ChildItem "$env:RUNNER_TEMP/aias-node" -Directory | Select-Object -First 1
+          New-Item -ItemType Directory installer/payload/node | Out-Null
+          Copy-Item "$($root.FullName)/node.exe","$($root.FullName)/LICENSE" installer/payload/node
+          if ((Get-AuthenticodeSignature installer/payload/node/node.exe).Status -ne 'Valid') { throw 'Node.js signature validation failed' }
       - uses: astral-sh/setup-uv@v7
         with:
           version: '0.9.4'
@@ -146,5 +214,5 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "Uninstall returned $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: aias-0.3.0-dev.7-msi
+          name: aias-0.4.0-dev.1-msi
           path: installer/Output/*.msi

@@ -41,8 +41,12 @@ Start-ScheduledTask -TaskName 'aias-native'
 for ($i = 0; $i -lt 30; $i++) {
   try {
     $health = Invoke-RestMethod http://127.0.0.1:11400/health -TimeoutSec 3
-    if ($health.backend -eq 'go') { Write-Host 'AIAS is ready at http://127.0.0.1:11400'; return }
-  } catch {}
+  } catch { $health = $null }
+  if ($health.backend -eq 'go') {
+    & "$AppDir\scripts\install-apps.ps1" -AppDir $AppDir -Distro aias-applications
+    Write-Host 'AIAS is ready at http://127.0.0.1:11402'
+    return
+  }
   Start-Sleep -Seconds 2
 }
 throw "AIAS did not start. See $data\server.log"

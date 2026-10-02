@@ -1,0 +1,46 @@
+"""Reviewed local Space runner. Source versions and licenses are in NOTICE.md."""
+import argparse
+import os
+from pathlib import Path
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("operation", choices=["prepare", "serve"])
+    parser.add_argument("worker", choices=["magicprompt", "anime"])
+    parser.add_argument("--data", required=True)
+    parser.add_argument("--port", type=int, default=0)
+    args = parser.parse_args()
+    data = Path(args.data).resolve()
+    data.mkdir(parents=True, exist_ok=True)
+    os.environ["HF_HOME"] = str(data / "cache")
+    os.environ["GRADIO_TEMP_DIR"] = str(data / "output")
+    os.environ["GRADIO_ANALYTICS_ENABLED"] = "False"
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+    os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
+    os.environ["OMP_NUM_THREADS"] = "4"
+    if args.operation == "serve":
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    module = __import__(args.worker)
+    if args.operation == "prepare":
+        module.prepare(data)
+    else:
+        import hmac
+        from fastapi import FastAPI, Request
+        from fastapi.responses import JSONResponse
+        import gradio as gr
+        import uvicorn
+        secret = os.environ.pop("AIAS_WORKER_SECRET")
+        demo = module.create(data)
+        app = FastAPI()
+        @app.middleware("http")
+        async def authenticate(request: Request, call_next):
+            if not hmac.compare_digest(request.headers.get("x-aias-worker", ""), secret):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            return await call_next(request)
+        @app.get("/health")
+        def health():
+            return {"ready": True}
+        app = gr.mount_gradio_app(app, demo.queue(max_size=8, default_concurrency_limit=1), path="/", max_file_size="16mb", blocked_paths=[str(data / "cache")], show_error=False)
+        uvicorn.run(app, host="0.0.0.0", port=args.port, access_log=False, log_level="warning")
