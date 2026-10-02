@@ -19,20 +19,20 @@ AIAS turns an NVIDIA or Intel Windows PC into a local model host. Browse Hugging
 
 ```json
 GET /health
-{"backend":"go","ok":true,"version":"0.3.0-dev.1"}
+{"backend":"go","ok":true,"version":"0.3.0-dev.2"}
 ```
 
 ## What it does
 
 - **Install a Windows host** with one MSI. NVIDIA uses resumable WSL provisioning, Docker, and CUDA containers. Intel uses a bundled Windows OpenVINO runtime with direct Arc GPU access. Model runtimes download on demand.
 - **Inspect hardware** including Windows CPU, GPU, NPU candidates, memory, disks, and the memory and disk limits available to the selected runtime.
-- **Browse Hugging Face** by chat, image, or audio category, with search and continuous loading, and install supported recipes. Chat and Whisper results can be checked against shared architecture recipes, with revisions pinned before installation. Unsupported formats explain why they need a different runtime.
+- **Browse Hugging Face** by chat, image, or audio category, with search and continuous loading, and install supported recipes. The bundled catalog includes 28 NVIDIA and 18 Intel recipes, with pinned revisions. Ready models and recipes that fit current resources appear first. Other chat and Whisper results can be checked against shared architecture recipes before installation. Unsupported formats explain why they need a different runtime.
 - **Share resources** between multiple models. Admission checks GPU, RAM, disk, pending starts and downloads; models serving requests are protected from eviction. Idle models are stopped only after explicit approval of a resource plan.
 - **Use models** through streaming chat, text/image generation, music/sound generation, transcription, standalone diarization, HTTP APIs, and local MCP management.
 
 ## Deploy
 
-Download `aias-0.3.0-dev.1-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.3.0-dev.1). This development build is unsigned. It targets an administrator account on Windows 11 x64 with a supported NVIDIA or Intel GPU, a current Windows driver, and sufficient disk space for the selected recipes. NVIDIA execution additionally requires WSL 2.
+Download `aias-0.3.0-dev.2-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.3.0-dev.2). This development build is unsigned. It targets an administrator account on Windows 11 x64 with a supported NVIDIA or Intel GPU, a current Windows driver, and sufficient disk space for the selected recipes. NVIDIA execution additionally requires WSL 2.
 
 Run the MSI. Its launcher requests elevation and inspects hardware, selects the matching inference runtime, and starts the Go service and static Next.js app. If WSL needs a restart, setup registers a continuation task for the installing user. Open **AIAS** from the Start menu to continue setup or open the local login page.
 
@@ -41,7 +41,7 @@ The MSI contains the prebuilt service image, native Go executable, static web ap
 For unattended installation, install the files and then provision under the Windows account that owns the WSL distro:
 
 ```powershell
-msiexec /i aias-0.3.0-dev.1-x64.msi /qn /norestart
+msiexec /i aias-0.3.0-dev.2-x64.msi /qn /norestart
 & "$env:ProgramFiles\AIAS Store\scripts\install.ps1"
 ```
 
@@ -84,7 +84,7 @@ For NVIDIA, set node configuration in `/opt/aias/.env` inside WSL. For Intel, se
 | Setting | Purpose | Default |
 |---|---|---|
 | `AIAS_PUBLIC_DOMAIN` | Allowed node hostname and single-label model subdomains | Local access only |
-| `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.3.0-dev.1` |
+| `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.3.0-dev.2` |
 | `AIAS_STATE` | Service state, account hash, session signing secret and inference key | `/state` |
 | `AIAS_HARDWARE_FILE` | Windows inventory, refreshed by `aias-hardware` | `/host/hardware.json` |
 | `AIAS_AUDIO_WORK` | Shared bounded audio decoding workspace | `/work` |
@@ -118,7 +118,7 @@ Source editing and git may run locally. On Loki's environment, dependency instal
 ```sh
 cd server && go test -race ./... && go vet ./...
 cd ../web && npm ci && npm run typecheck && npm test && npm run lint && npm run build
-cd .. && docker build -f server/Dockerfile -t aias-server:0.3.0-dev.1 .
+cd .. && docker build -f server/Dockerfile -t aias-server:0.3.0-dev.2 .
 ```
 
 Cross-compile `launcher/` for Windows with `GOOS=windows GOARCH=amd64`. Package the tested Docker image as `server-image.tar.gz` with `server-image.sha256`, place it and the launcher, scripts, WSL config and worker sources in `installer/payload/`, then run `installer/build.ps1` on Windows with WiX 6.0.2. CI builds and exercises the service image and verifies silent MSI installation and removal without provisioning its runner.

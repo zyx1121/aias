@@ -650,7 +650,7 @@ func (m *Manager) Snapshot() map[string]any {
 			}
 		}
 	}
-	return map[string]any{"deployments": deployments, "jobs": jobs, "gpu": m.gpu, "gpu_error": m.gpuError, "budget_mib": budget, "reserved_mib": reserved}
+	return map[string]any{"deployments": deployments, "jobs": jobs, "gpu": m.gpu, "gpu_error": m.gpuError, "budget_mib": budget, "reserved_mib": reserved, "availability": m.availabilityLocked()}
 }
 
 func (m *Manager) Job(id string) (Job, bool) {

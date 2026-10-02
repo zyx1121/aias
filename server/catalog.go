@@ -1,12 +1,16 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
 )
+
+//go:embed catalog-extra.json
+var extraCatalog []byte
 
 // Recipes are reviewed deployment instructions. Hub metadata is never executable configuration.
 type Recipe struct {
@@ -71,6 +75,15 @@ func newCatalog(dir string, intel bool) (*Catalog, error) {
 	for _, r := range seeds {
 		c.entries[r.ID] = r
 	}
+	var extra []Recipe
+	if err := json.Unmarshal(extraCatalog, &extra); err != nil {
+		return nil, err
+	}
+	for _, r := range extra {
+		if validResolvedRecipe(r, intel) {
+			c.entries[r.ID] = r
+		}
+	}
 	data, err := os.ReadFile(c.path)
 	if err == nil {
 		var saved []Recipe
@@ -79,6 +92,9 @@ func newCatalog(dir string, intel bool) (*Catalog, error) {
 		}
 		for _, r := range saved {
 			if validResolvedRecipe(r, intel) {
+				if curated, ok := c.entries[r.ID]; ok && curated.Revision == r.Revision && curated.Maturity == "verified" {
+					r.Maturity = "verified"
+				}
 				c.entries[r.ID] = r
 			}
 		}
