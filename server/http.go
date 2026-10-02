@@ -87,7 +87,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if role != "admin" {
-			apiError(w, 403, errors.New("an administrator key is required"))
+			apiError(w, 403, errors.New("sign in to manage models"))
 			return
 		}
 		a.api(w, r)
@@ -102,14 +102,15 @@ func (a *App) session(w http.ResponseWriter, r *http.Request) {
 		jsonReply(w, 200, map[string]any{"authenticated": a.auth.Role(r) == "admin", "domain": a.auth.Domain, "version": version})
 	case "POST":
 		var body struct {
-			Key string `json:"key"`
+			Username string `json:"username"`
+			Password string `json:"password"`
 		}
 		if readJSON(w, r, &body) != nil {
 			apiError(w, 400, errors.New("invalid sign-in request"))
 			return
 		}
-		if !a.auth.Login(r, body.Key) {
-			apiError(w, 401, errors.New("invalid key or too many attempts; retry in a minute"))
+		if !a.auth.Login(r, body.Username, body.Password) {
+			apiError(w, 401, errors.New("帳號或密碼錯誤，嘗試過多時請稍候一分鐘。"))
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: a.auth.Session(), Path: "/", HttpOnly: true, Secure: hostname(r.Host) == a.auth.Domain && a.auth.Domain != "", SameSite: http.SameSiteStrictMode, MaxAge: 43200})
@@ -181,8 +182,7 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var body struct {
-			Evict  bool `json:"evict"`
-			Pinned bool `json:"pinned"`
+			Evict bool `json:"evict"`
 		}
 		if readJSON(w, r, &body) != nil {
 			apiError(w, 400, errors.New("invalid operation"))
@@ -195,8 +195,6 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 			job, err = a.manager.Start(parts[1], body.Evict)
 		case "stop":
 			job, err = a.manager.Stop(parts[1])
-		case "pin":
-			err = a.manager.Pin(parts[1], body.Pinned)
 		default:
 			err = errors.New("unknown operation")
 		}
@@ -241,8 +239,6 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		a.file(w, r, strings.TrimPrefix(path, "files/"))
 	case path == "api-key" && r.Method == "GET":
 		jsonReply(w, 200, map[string]string{"key": a.auth.Inference})
-	case path == "admin-key" && r.Method == "GET":
-		jsonReply(w, 200, map[string]string{"key": a.auth.Admin})
 	default:
 		apiError(w, 404, errors.New("API route not found"))
 	}

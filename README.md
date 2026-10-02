@@ -27,14 +27,14 @@ GET /health
 - **Install a Windows host** with an MSI, resumable WSL provisioning, Docker, and NVIDIA container support. Model runtimes download on demand.
 - **Inspect hardware** including Windows CPU, GPU, NPU candidates, memory, disks, and the memory and disk limits actually available to WSL.
 - **Browse Hugging Face** by chat, image, or audio category, with search and continuous loading, and install supported recipes. A Hub search result without a recipe is discoverable but cannot be executed.
-- **Share resources** between multiple models. Admission checks GPU, RAM, disk, pending starts and downloads; busy and pinned models are protected from eviction.
+- **Share resources** between multiple models. Admission checks GPU, RAM, disk, pending starts and downloads; models serving requests are protected from eviction. Idle models are stopped only after explicit approval of a resource plan.
 - **Use models** through streaming chat, text/image generation, music/sound generation, transcription, standalone diarization, HTTP APIs, and local MCP management.
 
 ## Deploy
 
 Download `aias-0.2.0-dev.1-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.2.0-dev.1). This development build is unsigned. It targets an administrator account on Windows 11 x64 with an NVIDIA GPU, a current Windows driver, WSL 2, and sufficient disk space for the selected recipes.
 
-Run the MSI. Its launcher requests elevation and inspects hardware, provisions the dedicated `aias` WSL distro, and starts the Go service and static Next.js app. If WSL needs a restart, setup registers a continuation task for the installing user. Open **AIAS** from the Start menu to continue setup or sign into the local store.
+Run the MSI. Its launcher requests elevation and inspects hardware, provisions the dedicated `aias` WSL distro, and starts the Go service and static Next.js app. If WSL needs a restart, setup registers a continuation task for the installing user. Open **AIAS** from the Start menu to continue setup or open the local login page.
 
 The MSI contains the prebuilt service image; it does not compile Go or Next.js on the target PC. Docker engine images and model weights are installed only when a recipe is selected. The local URL is `http://127.0.0.1:11400`.
 
@@ -52,8 +52,8 @@ Public access requires a TLS gateway and an explicit node domain. See [network s
 ## Use
 
 1. Open AIAS, choose a supported recipe, and inspect its resource plan. Confirm the listed evictions only when you want those models stopped.
-2. Inspect hardware, memory and disk usage, and connection keys in **Status**. Select a ready model in **Workspace**. Its capabilities determine whether chat, image, or audio controls appear.
-3. The key dialog provides an inference key for applications and an administrator key for signing into the public store from another browser. Keep the administrator key private. Reveal the inference key in the key dialog when calling models from another application. This key cannot install, stop, or pin models.
+2. Inspect runtime memory and disk usage in **Status**. Copy the inference API key directly from this page. Select a ready model in **Workspace**. Its capabilities determine whether chat, image, or audio controls appear.
+3. Sign in with the development account `user` / `user`. Management requires a browser session. Applications use the single inference key, which cannot install or stop models. In **Models**, copy an endpoint or its ready-to-run curl test command. Audio upload commands require an `audio.wav` file; image commands save JSON to `image-response.json`; audio generation returns an asynchronous job.
 
 ```sh
 curl https://qwen35.nvidia.aias.zyx.tw/v1/chat/completions \
@@ -85,10 +85,11 @@ Set node configuration in `/opt/aias/.env` inside WSL. Keep keys and model state
 |---|---|---|
 | `AIAS_PUBLIC_DOMAIN` | Allowed node hostname and single-label model subdomains | Local access only |
 | `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.2.0-dev.1` |
-| `AIAS_STATE` | Service state and administrator/inference keys | `/state` |
+| `AIAS_STATE` | Service state, account hash, session signing secret and inference key | `/state` |
 | `AIAS_HARDWARE_FILE` | Windows inventory, refreshed by `aias-hardware` | `/host/hardware.json` |
 | `AIAS_AUDIO_WORK` | Shared bounded audio decoding workspace | `/work` |
 | `AIAS_OUT` | Generated output | `/out` |
+| `AIAS_ADMIN_USERNAME` / `AIAS_ADMIN_PASSWORD` | Initial account, read only when `account.json` does not exist | `user` / `user` |
 
 The scheduler reserves 1,024 MiB for the desktop and 512 MiB as a safety margin. Recipe estimates include runtime memory and bounded context. Disk estimates conservatively include fresh engine downloads, unpacking and weights; shared caches can reduce actual usage. Disk admission uses the smaller of WSL free space and the Windows volume containing its VHDX. Intel, NPU, and CPU backends are reported as unavailable until implemented and validated.
 
@@ -107,7 +108,7 @@ flowchart LR
 
 Go owns authentication, durable aliases, resource reservations, install jobs, MCP, and inference routing. Next.js exports static assets served by Go. Python is confined to inference workers and the bounded model download tools supplied by those runtimes.
 
-Administrator and inference keys are generated locally. Browser sessions use signed, HttpOnly, host-only cookies. Uploaded audio is decoded in a separate container with no network, no GPU, a read-only filesystem, dropped capabilities, and bounded memory, output size, and execution time. Arbitrary Hub repository code is never used as deployment configuration.
+The inference key and private session signing secret are generated locally. The administrator password is stored as a salted PBKDF2-SHA256 hash with 600,000 iterations. Browser sessions use signed, HttpOnly, host-only cookies. The former management key is no longer accepted for login or as a Bearer credential; a separate private signing secret invalidates the former key-based sessions on upgrade. Uploaded audio is decoded in a separate container with no network, no GPU, a read-only filesystem, dropped capabilities, and bounded memory, output size, and execution time. Arbitrary Hub repository code is never used as deployment configuration.
 
 ## Develop
 
@@ -115,7 +116,7 @@ Source editing and git may run locally. On Loki's environment, dependency instal
 
 ```sh
 cd server && go test -race ./... && go vet ./...
-cd ../web && npm ci && npm run typecheck && npm run lint && npm run build
+cd ../web && npm ci && npm run typecheck && npm test && npm run lint && npm run build
 cd .. && docker build -f server/Dockerfile -t aias-server:0.2.0-dev.1 .
 ```
 

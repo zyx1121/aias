@@ -41,7 +41,7 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci && npm run typecheck && npm run lint && npm run build
+      - run: npm ci && npm run typecheck && npm test && npm run lint && npm run build
         working-directory: web
 
   image:
@@ -57,6 +57,11 @@ jobs:
           curl -fsS http://127.0.0.1:11400/health | jq -e --arg revision "$GITHUB_SHA" '.revision == $revision'
           curl -fsS http://127.0.0.1:11400/ | grep -q AIAS
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:11400/api/v1/status)" = 401
+          curl -fsS http://127.0.0.1:11400/api/v1/session -c "$RUNNER_TEMP/aias-session.txt" \
+            -H 'Content-Type: application/json' -d '{"username":"user","password":"user"}' | jq -e '.authenticated'
+          curl -fsS http://127.0.0.1:11400/api/v1/status -b "$RUNNER_TEMP/aias-session.txt" | jq -e '.deployments | type == "array"'
+          curl -fsS http://127.0.0.1:11400/api/v1/api-key -b "$RUNNER_TEMP/aias-session.txt" | jq -e '.key | length >= 32'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:11400/api/v1/admin-key -b "$RUNNER_TEMP/aias-session.txt")" = 404
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.test' http://127.0.0.1:11400/health)" = 421
           curl -fsS http://127.0.0.1:11400/mcp -H 'Content-Type: application/json' \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -e '.result.tools | map(.name) | index("generate_image") != null'

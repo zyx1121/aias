@@ -39,7 +39,7 @@ func TestHubPaginationPreservesFiltersAndRecipeBoundary(t *testing.T) {
 	})}
 	path := "/api/v1/hub?category=chat&q=" + url.QueryEscape("Qwen & small")
 	for page := 0; page < 2; page++ {
-		w := request(a, "GET", path, "localhost", a.auth.Admin, "")
+		w := request(a, "GET", path, "localhost", "session", "")
 		if w.Code != 200 {
 			t.Fatal(w.Code, w.Body.String())
 		}
@@ -66,7 +66,7 @@ func TestHubPaginationPreservesFiltersAndRecipeBoundary(t *testing.T) {
 func TestHubRejectsInvalidInputsBeforeNetwork(t *testing.T) {
 	a := testApp(t)
 	for _, query := range []string{"category=unknown", "q=" + strings.Repeat("x", 161), "cursor=" + strings.Repeat("x", 8193)} {
-		if w := request(a, "GET", "/api/v1/hub?"+query, "localhost", a.auth.Admin, ""); w.Code != 400 {
+		if w := request(a, "GET", "/api/v1/hub?"+query, "localhost", "session", ""); w.Code != 400 {
 			t.Fatal("invalid input accepted", w.Code)
 		}
 	}
@@ -91,7 +91,7 @@ func TestHubUpstreamFailuresAndUnsafeContinuation(t *testing.T) {
 				header.Set("Link", tc.link)
 				return &http.Response{StatusCode: tc.status, Header: header, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 			})}
-			w := request(a, "GET", "/api/v1/hub?cursor=same", "localhost", a.auth.Admin, "")
+			w := request(a, "GET", "/api/v1/hub?cursor=same", "localhost", "session", "")
 			if w.Code != 502 || calls != 1 {
 				t.Fatal("upstream failure not bounded", w.Code, calls)
 			}

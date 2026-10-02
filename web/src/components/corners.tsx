@@ -145,8 +145,7 @@ export function TopCorners({
             aria-label={label}
             className="group rounded-sm outline-offset-4 focus-visible:outline-2"
           >
-            {/* Match the corners' 24 px line height. */}
-            <AppMark className="size-6" />
+            <AppMark className="size-5" />
           </a>
         </CornerTip>
       </Corner>

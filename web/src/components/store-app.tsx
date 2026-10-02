@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Activity, ArrowUpRight, Boxes, Check, Copy, KeyRound, LoaderCircle, PanelsTopLeft, Square, Store, X } from "lucide-react";
+import { Activity, ArrowUpRight, Boxes, Check, KeyRound, LoaderCircle, PanelsTopLeft, Square, Store, Terminal, X } from "lucide-react";
 import { TaskShell } from "@/components/task-shell";
 import { TaskThemeToggle } from "@/components/task-theme";
 import { CornerTip, cornerLink } from "@/components/corners";
@@ -11,6 +11,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CatalogBrowser } from "@/components/catalog-browser";
 import { StatusPanel } from "@/components/status-panel";
+import { CopyButton } from "@/components/copy-button";
+import { inferenceCommand } from "@/lib/inference-command";
 import { Workspace } from "@/components/workspace";
 import { api, post, mib, phaseLabels, errorMessage, type Recipe, type Status, type Plan } from "@/lib/api";
 
@@ -18,13 +20,14 @@ const views = {
   store: { title: "商店", description: "探索 Hugging Face，找到適合的模型。", icon: Store },
   models: { title: "模型", description: "管理已安裝模型與 API endpoints。", icon: Boxes },
   workspace: { title: "工作台", description: "選擇模型，開始對話、創作或處理音訊。", icon: PanelsTopLeft },
-  status: { title: "狀態", description: "查看硬體用量與服務連線。", icon: Activity },
+  status: { title: "狀態", description: "查看執行環境用量與服務連線。", icon: Activity },
 } as const;
 type View = keyof typeof views;
 
 export function StoreApp() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
-  const [key, setKey] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [view, setView] = useState<View>("store");
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [status, setStatus] = useState<Status | null>(null);
@@ -33,10 +36,6 @@ export function StoreApp() {
   const [busy, setBusy] = useState(false);
   const [planRecipe, setPlanRecipe] = useState<Recipe | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
-  const [keyOpen, setKeyOpen] = useState(false);
-  const [inferenceKey, setInferenceKey] = useState("");
-  const [keyRole, setKeyRole] = useState<"inference" | "admin">("inference");
-  const [copied, setCopied] = useState(false);
   const [preferredModel, setPreferredModel] = useState("");
 
   const refresh = useCallback(async () => { try { setStatus(await api<Status>("status")); setConnected(true); } catch (e) { setConnected(false); setError(errorMessage(e)); } }, []);
@@ -45,9 +44,8 @@ export function StoreApp() {
     let live = true;
     const bootstrap = async () => {
       try {
-        const params = new URLSearchParams(window.location.hash.slice(1));
-        const setup = params.get("setup");
-        if (setup) { window.history.replaceState(null, "", window.location.pathname); await post("session", { key: setup }); }
+        // Discard obsolete launcher links without accepting a management key.
+        if (window.location.hash) window.history.replaceState(null, "", window.location.pathname);
         const session = await api<{ authenticated: boolean }>("session");
         if (live) setAuthenticated(session.authenticated);
       } catch (e) { if (live) { setAuthenticated(false); setError(errorMessage(e)); } }
@@ -92,19 +90,20 @@ export function StoreApp() {
     <TaskThemeToggle lang="zh-TW" />
   </>}>
     {error && <div role="alert" className="mb-6 flex items-start justify-between gap-4 rounded-xl border p-4 text-sm"><p className="min-w-0 break-words">{error}</p><Button variant="ghost" size="icon-sm" aria-label="關閉訊息" onClick={() => setError("")}><X /></Button></div>}
-    {authenticated === null ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />連線中</p> : !authenticated ? <form className="mx-auto mt-16 max-w-sm space-y-5" onSubmit={e => { e.preventDefault(); void action(async () => { await post("session", { key }); setKey(""); setAuthenticated(true); }); }}>
-      <KeyRound className="size-6" /><h2 className="text-2xl font-medium">連線到你的 AIAS</h2><p className="text-sm text-muted-foreground">輸入管理金鑰即可登入。可從 AIAS 開始功能表捷徑登入後，在「狀態」取得連線金鑰。</p><label className="block space-y-2"><span className="text-sm">管理金鑰</span><Input autoComplete="off" type="password" value={key} onChange={e => setKey(e.target.value)} required /></label><Button type="submit" disabled={busy || !key} className="w-full">{busy ? "連線中" : "登入"}</Button>
+    {authenticated === null ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />連線中</p> : !authenticated ? <form className="mx-auto mt-16 max-w-sm space-y-5" onSubmit={e => { e.preventDefault(); void action(async () => { await post("session", { username, password }); setPassword(""); setAuthenticated(true); }); }}>
+      <KeyRound className="size-6" /><h2 className="text-2xl font-medium">登入 AI App Store</h2>
+      <label className="block space-y-2"><span className="text-sm">帳號</span><Input name="username" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required /></label>
+      <label className="block space-y-2"><span className="text-sm">密碼</span><Input name="password" autoComplete="current-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
+      <Button type="submit" disabled={busy || !username || !password} className="w-full">{busy ? "登入中" : "登入"}</Button>
     </form> : <>
       {activeJobs.length > 0 && <div className="mb-8 space-y-3 rounded-xl border p-4" aria-live="polite">{activeJobs.map(job => <div key={job.job_id} className="flex items-center gap-3"><LoaderCircle className="size-4 shrink-0 animate-spin" /><div className="min-w-0 flex-1"><p className="text-sm">{recipes.find(r => r.id === job.alias)?.title || job.alias}</p><p className="text-xs text-muted-foreground">{job.kind === "install" ? "下載與安裝中" : job.kind === "start" ? "載入模型中" : job.kind === "stop" ? "停止模型中" : "正在處理你的請求"}</p></div><Button variant="ghost" size="sm" onClick={() => void action(() => api(`jobs/${job.job_id}`, { method: "DELETE" }))}>取消</Button></div>)}</div>}
       <div hidden={view !== "store"}><CatalogBrowser recipes={recipes} status={status} busy={busy} active={view === "store"} onPreview={recipe => void preview(recipe)} onUse={openWorkspace} /></div>
-      {view === "models" && <section className="space-y-5" aria-label="已安裝模型">{!status?.deployments.length && <Empty onStore={() => setView("store")} />}<div className="space-y-4">{status?.deployments.map(d => <Card key={d.alias}><CardContent className="space-y-4 pt-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><h3 className="text-sm font-medium">{d.title}</h3><p className="mt-1 text-xs text-muted-foreground">{phaseLabels[d.phase]} · {mib(d.vram_mib)}{d.active_requests ? ` · ${d.active_requests} 個請求` : ""}</p></div><div className="flex gap-2"><Button size="sm" variant="ghost" onClick={() => void action(() => post(`deployments/${d.alias}/pin`, { pinned: !d.pinned }))}>{d.pinned ? "已保留" : "保留常駐"}</Button>{d.ready || d.phase === "unhealthy" ? <><Button size="sm" variant="outline" disabled={busy || d.active_requests > 0} onClick={() => void action(() => post(`deployments/${d.alias}/stop`))}><Square />停止</Button>{d.ready && <Button size="sm" onClick={() => openWorkspace(d.alias)}>使用</Button>}</> : <Button size="sm" disabled={busy || ["installing", "starting", "stopping"].includes(d.phase)} onClick={() => { const recipe = recipes.find(r => r.id === d.recipe_id); if (recipe) void preview(recipe); }}>{d.installed ? "啟動" : "重試安裝"}</Button>}</div></div>{d.error && <p className="break-words text-xs text-muted-foreground">{d.error}</p>}<div className="flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2"><code className="min-w-0 flex-1 break-all font-mono text-xs">{modelEndpoint(d.alias)}</code><Button variant="ghost" size="icon-sm" aria-label={`複製 ${d.title} endpoint`} onClick={() => void navigator.clipboard.writeText(modelEndpoint(d.alias)).catch(e => setError(errorMessage(e)))}><Copy /></Button></div></CardContent></Card>)}</div></section>}
+      {view === "models" && <section className="space-y-5" aria-label="已安裝模型">{!status?.deployments.length && <Empty onStore={() => setView("store")} />}<div className="space-y-4">{status?.deployments.map(d => <Card key={d.alias}><CardContent className="space-y-4 pt-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><h3 className="text-sm font-medium">{d.title}</h3><p className="mt-1 text-xs text-muted-foreground">{phaseLabels[d.phase]} · {mib(d.vram_mib)}{d.active_requests ? ` · ${d.active_requests} 個請求` : ""}</p></div><div className="flex gap-2">{d.ready || d.phase === "unhealthy" ? <><Button size="sm" variant="outline" disabled={busy || d.active_requests > 0} onClick={() => void action(() => post(`deployments/${d.alias}/stop`))}><Square />停止</Button>{d.ready && <Button size="sm" onClick={() => openWorkspace(d.alias)}>使用</Button>}</> : <Button size="sm" disabled={busy || ["installing", "starting", "stopping"].includes(d.phase)} onClick={() => { const recipe = recipes.find(r => r.id === d.recipe_id); if (recipe) void preview(recipe); }}>{d.installed ? "啟動" : "重試安裝"}</Button>}</div></div>{d.error && <p className="break-words text-xs text-muted-foreground">{d.error}</p>}<div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 px-3 py-2"><code className="min-w-0 flex-1 break-all font-mono text-xs">{modelEndpoint(d.alias)}</code><div className="flex items-center gap-1"><CopyButton variant="ghost" size="icon-sm" label={`複製 ${d.title} endpoint`} value={() => modelEndpoint(d.alias)} onError={setError} /><CopyButton variant="ghost" size="sm" label={`複製 ${d.title} 測試指令`} icon={<Terminal />} value={() => api<{ key: string }>("api-key").then(({ key }) => inferenceCommand(d, modelEndpoint(d.alias), key, /Windows/i.test(navigator.userAgent) ? "powershell" : "posix"))} onError={setError}>測試指令</CopyButton></div></div></CardContent></Card>)}</div></section>}
       {view === "workspace" && <Workspace status={status} preferredModel={preferredModel} onStore={() => setView("store")} onRefresh={refresh} />}
-      {view === "status" && <StatusPanel status={status} connected={connected} onKey={() => { setKeyOpen(true); setInferenceKey(""); setKeyRole("inference"); setCopied(false); }} onLogout={() => void action(async () => { await api("session", { method: "DELETE" }); setAuthenticated(false); setStatus(null); setConnected(null); setInferenceKey(""); }, false)} />}
+      {view === "status" && <StatusPanel status={status} connected={connected} onLogout={() => void action(async () => { await api("session", { method: "DELETE" }); setAuthenticated(false); setStatus(null); setConnected(null); }, false)} />}
     </>}
 
     <Dialog open={!!planRecipe} onOpenChange={open => { if (!open) setPlanRecipe(null); }}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>{planRecipe?.title}</DialogTitle><DialogDescription>確認這次安裝與啟動所需的資源。</DialogDescription></DialogHeader>{!plan ? <p className="flex items-center gap-2 py-6 text-sm"><LoaderCircle className="size-4 animate-spin" />正在計算資源</p> : <div className="space-y-5"><dl className="grid grid-cols-2 gap-4 text-sm"><div><dt className="text-xs text-muted-foreground">模型 VRAM</dt><dd className="mt-1 font-mono">{mib(plan.need_mib)}</dd></div><div><dt className="text-xs text-muted-foreground">目前可用預算</dt><dd className="mt-1 font-mono">{mib(Math.max(0, plan.free_mib))}</dd></div><div><dt className="text-xs text-muted-foreground">預估磁碟需求</dt><dd className="mt-1 font-mono">{mib(plan.disk_mib)}</dd></div><div><dt className="text-xs text-muted-foreground">授權</dt><dd className="mt-1 break-words">{planRecipe?.license}</dd></div></dl>{plan.fits ? <p className="flex items-center gap-2 text-sm"><Check className="size-4" />目前資源足夠。</p> : plan.can_fit ? <div className="rounded-lg border p-3 text-sm"><p>需要先停止以下模型：</p><p className="mt-2 font-mono text-xs">{plan.evict.join("、")}</p></div> : <p className="text-sm text-muted-foreground">{plan.reason}</p>}<a href={`https://huggingface.co/${planRecipe?.hf_repo}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-muted-foreground underline">閱讀模型卡與授權<ArrowUpRight className="size-3" /></a></div>}<DialogFooter>{planRecipe && !status?.deployments.find(d => d.recipe_id === planRecipe.id)?.installed && <Button variant="outline" disabled={!plan || busy} onClick={() => void install(false, false)}>僅安裝</Button>}<Button disabled={!plan?.can_fit || busy} onClick={() => void install(true, !plan?.fits)}>{busy ? "處理中" : !plan?.fits && plan?.can_fit ? "停止上述模型並啟動" : "安裝並啟動"}</Button></DialogFooter></DialogContent></Dialog>
-
-    <Dialog open={keyOpen} onOpenChange={setKeyOpen}><DialogContent><DialogHeader><DialogTitle>連線金鑰</DialogTitle><DialogDescription>{keyRole === "inference" ? "推論金鑰提供模型 API 存取權，可交給你的應用程式。" : "管理金鑰可登入商店、安裝及停止模型，請只保留給自己。"}</DialogDescription></DialogHeader><div className="flex gap-2">{([ ["inference", "推論 API"], ["admin", "管理登入"] ] as const).map(([role, label]) => <Button key={role} variant={keyRole === role ? "secondary" : "ghost"} onClick={() => { setKeyRole(role); setInferenceKey(""); setCopied(false); }}>{label}</Button>)}</div>{inferenceKey ? <div className="space-y-3"><Input readOnly value={inferenceKey} aria-label={keyRole === "admin" ? "管理金鑰" : "推論 API 金鑰"} type="password" className="font-mono" /><Button className="w-full" onClick={() => void navigator.clipboard.writeText(inferenceKey).then(() => setCopied(true)).catch(e => setError(errorMessage(e)))}>{copied ? <Check /> : <Copy />}{copied ? "已複製" : "複製金鑰"}</Button></div> : <Button onClick={() => void api<{ key: string }>(keyRole === "admin" ? "admin-key" : "api-key").then(data => { setInferenceKey(data.key); setCopied(false); }).catch(e => setError(errorMessage(e)))}>顯示金鑰</Button>}</DialogContent></Dialog>
   </TaskShell>;
 }
 

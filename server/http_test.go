@@ -10,6 +10,8 @@ import (
 
 func testApp(t *testing.T) *App {
 	t.Helper()
+	t.Setenv("AIAS_ADMIN_USERNAME", "user")
+	t.Setenv("AIAS_ADMIN_PASSWORD", "user")
 	m := testManager(t, &fakeDriver{})
 	auth, err := NewAuth(m.stateDir, "nvidia.aias.zyx.tw")
 	if err != nil {
@@ -19,7 +21,9 @@ func testApp(t *testing.T) *App {
 }
 func request(a *App, method, path, host, key, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "http://"+host+path, strings.NewReader(body))
-	if key != "" {
+	if key == "session" {
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: a.auth.Session()})
+	} else if key != "" {
 		r.Header.Set("Authorization", "Bearer "+key)
 	}
 	w := httptest.NewRecorder()
@@ -34,13 +38,13 @@ func TestAuthenticationBoundary(t *testing.T) {
 	}{
 		{"/api/v1/status", "localhost", "", 401},
 		{"/api/v1/status", "localhost", a.auth.Inference, 403},
-		{"/api/v1/status", "localhost", a.auth.Admin, 200},
+		{"/api/v1/status", "localhost", "session", 200},
 		{"/api/v1/admin-key", "localhost", "", 401},
 		{"/api/v1/admin-key", "localhost", a.auth.Inference, 403},
-		{"/api/v1/admin-key", "localhost", a.auth.Admin, 200},
+		{"/api/v1/admin-key", "localhost", "session", 404},
 		{"/v1/models", "qwen35.nvidia.aias.zyx.tw", a.auth.Inference, 200},
-		{"/v1/models", "evil.test", a.auth.Admin, 421},
-		{"/v1/models", "x.y.nvidia.aias.zyx.tw", a.auth.Admin, 421},
+		{"/v1/models", "evil.test", "session", 421},
+		{"/v1/models", "x.y.nvidia.aias.zyx.tw", "session", 421},
 		{"/mcp", "nvidia.aias.zyx.tw", "", 401},
 	} {
 		if w := request(a, "GET", tc.path, tc.host, tc.key, ""); w.Code != tc.want {
@@ -69,14 +73,14 @@ func TestModelHostnameFiltersAndRejectsMismatch(t *testing.T) {
 }
 func TestCrossOriginAndSession(t *testing.T) {
 	a := testApp(t)
-	r := httptest.NewRequest("POST", "http://localhost/api/v1/session", strings.NewReader(`{"key":"`+a.auth.Admin+`"}`))
+	r := httptest.NewRequest("POST", "http://localhost/api/v1/session", strings.NewReader(`{"username":"user","password":"user"}`))
 	r.Header.Set("Origin", "https://evil.test")
 	w := httptest.NewRecorder()
 	a.ServeHTTP(w, r)
 	if w.Code != 403 {
 		t.Fatal("cross-origin login accepted")
 	}
-	w = request(a, "POST", "/api/v1/session", "nvidia.aias.zyx.tw", "", `{"key":"`+a.auth.Admin+`"}`)
+	w = request(a, "POST", "/api/v1/session", "nvidia.aias.zyx.tw", "", `{"username":"user","password":"user"}`)
 	cookies := w.Result().Cookies()
 	if len(cookies) != 1 || !cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].Domain != "" {
 		t.Fatal("insecure session cookie")
