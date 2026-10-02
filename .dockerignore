@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/.next
+**/out
+**/.git
+**/.venv
+**/__pycache__
+**/*.tsbuildinfo
+installer/Output
+installer/payload
+notes

@@ -123,6 +123,8 @@ try {
     Unregister-ScheduledTask -TaskName $Resume -Confirm:$false
   }
 
+  Step 'Inspecting CPU, GPU, NPU, memory and storage'
+  & "$AppDir\scripts\inventory.ps1"
   Step 'Checking for an NVIDIA GPU'
   $gpu = Get-CimInstance Win32_VideoController | Where-Object Name -match 'NVIDIA'
   if (-not $gpu) { throw 'No NVIDIA GPU found. aias needs one, with a current driver.' }
@@ -132,7 +134,7 @@ try {
   if (-not (Test-WslReady)) {
     Write-Host 'Installing WSL. Windows must restart once; setup continues after you log in.'
     & wsl.exe --install --no-distribution
-    if ($LASTEXITCODE -ne 0) { throw "wsl --install exited $LASTEXITCODE" }
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { throw "wsl --install exited $LASTEXITCODE" }
     Register-Resume
     Stop-Transcript | Out-Null
     exit 3010
@@ -174,11 +176,12 @@ try {
   # Copy files in rather than build them with sh -c: Windows PowerShell drops
   # the inner double quotes when it passes arguments to wsl.exe.
   $src = (& wsl.exe -d $Distro -u root --exec wslpath -a $AppDir).Trim()
-  Invoke-Wsl cp "$src/wsl/wsl.conf" /etc/wsl.conf
-  if (Get-ScheduledTask -TaskName $KeepAlive -ErrorAction SilentlyContinue) {
-    Stop-ScheduledTask -TaskName $KeepAlive  # a rerun: let the restart below pick up wsl.conf
+  $configChanged = (Get-NativeExit wsl.exe -d $Distro -u root --exec cmp -s "$src/wsl/wsl.conf" /etc/wsl.conf) -ne 0
+  if ($configChanged) {
+    Invoke-Wsl cp "$src/wsl/wsl.conf" /etc/wsl.conf
+    if (Get-ScheduledTask -TaskName $KeepAlive -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $KeepAlive }
+    & wsl.exe --terminate $Distro | Out-Null
   }
-  & wsl.exe --terminate $Distro | Out-Null
 
   Step 'Keeping the distro running across logoff and reboot'
   $action = New-ScheduledTaskAction -Execute 'wsl.exe' -Argument "-d $Distro -u root --exec sleep infinity"
@@ -192,6 +195,12 @@ try {
     Start-Sleep 2
   }
 
+  Step 'Publishing hardware inventory'
+  & "$AppDir\scripts\inventory.ps1" -CopyToWSL
+  $inventoryAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$AppDir\scripts\inventory.ps1`" -CopyToWSL"
+  $inventoryTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
+  Register-ScheduledTask -TaskName 'aias-hardware' -Action $inventoryAction -Trigger $inventoryTrigger -Principal $principal -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 1)) -Force | Out-Null
+
   Step 'Provisioning the distro'
   Invoke-Wsl bash "$src/wsl/bootstrap.sh" $src
 
@@ -203,7 +212,7 @@ try {
   if (-not $ok) { throw 'The MCP server runs in WSL but does not answer on 127.0.0.1:11400 from Windows.' }
 
   Write-Host "`naias is ready." -ForegroundColor Green
-  Write-Host 'Add it to Claude Code:  claude mcp add --transport http aias http://127.0.0.1:11400/mcp'
+  Write-Host 'Open AIAS from the Start menu to use the store and workspaces.'
   Stop-Transcript | Out-Null
   exit 0
 }

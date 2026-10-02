@@ -1,0 +1,163 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { ArrowUp, Download, ImagePlus, LoaderCircle, Plus, Square, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { api, post, errorMessage, fileDataURL, capabilityLabels, type Deployment, type Job, type Status } from "@/lib/api";
+
+type Mode = "chat" | "image" | "audio";
+const modes: { id: Mode; label: string; capabilities: string[] }[] = [
+  { id: "chat", label: "聊天", capabilities: ["chat"] },
+  { id: "image", label: "圖片", capabilities: ["text-to-image"] },
+  { id: "audio", label: "音訊", capabilities: ["music", "sound-effects", "transcription", "diarization"] },
+];
+
+export function Workspace({ status, preferredModel, onStore, onRefresh }: { status: Status | null; preferredModel: string; onStore: () => void; onRefresh: () => Promise<void> }) {
+  const preferred = status?.deployments.find(d => d.alias === preferredModel);
+  const [mode, setMode] = useState<Mode>(() => modes.find(m => preferred?.capabilities.some(c => m.capabilities.includes(c)))?.id ?? "chat");
+  const [selected, setSelected] = useState(preferredModel);
+  const supported = modes.find(m => m.id === mode)!.capabilities;
+  const models = status?.deployments.filter(d => d.ready && d.capabilities.some(c => supported.includes(c))) ?? [];
+  const model = models.find(d => d.alias === selected) ?? models[0];
+  return <section className="space-y-6">
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex gap-1" aria-label="工作台類型">{modes.map(m => <Button key={m.id} variant={mode === m.id ? "secondary" : "ghost"} onClick={() => setMode(m.id)} aria-pressed={mode === m.id}>{m.label}</Button>)}</div>
+      {model && <NativeSelect aria-label="使用的模型" value={model.alias} onChange={e => setSelected(e.target.value)} className="max-w-full">{models.map(d => <NativeSelectOption key={d.alias} value={d.alias}>{d.title}</NativeSelectOption>)}</NativeSelect>}
+    </div>
+    {!model ? <div className="rounded-xl border border-dashed px-5 py-16 text-center"><h2 className="text-2xl font-medium">準備好就能開始</h2><p className="mt-3 text-sm text-muted-foreground">先啟動支援{modes.find(m => m.id === mode)?.label}的模型。</p><Button className="mt-6" variant="outline" onClick={onStore}>前往商店</Button></div> : mode === "chat" ? <Chat key={model.alias} model={model} /> : <Generator key={`${mode}-${model.alias}`} mode={mode} model={model} jobs={status?.jobs ?? []} onRefresh={onRefresh} />}
+  </section>;
+}
+
+type Message = { role: "user" | "assistant"; text: string; image?: string; reasoning?: string };
+
+function Chat({ model }: { model: Deployment }) {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [prompt, setPrompt] = useState("");
+  const [reference, setReference] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [thinking, setThinking] = useState(false);
+  const [error, setError] = useState("");
+  const controller = useRef<AbortController | null>(null);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [messages]);
+
+  async function submit() {
+    if (!prompt.trim() || busy) return;
+    const history: Message[] = [...messages, { role: "user", text: prompt.trim(), image: reference || undefined }];
+    setMessages([...history, { role: "assistant", text: "" }]);
+    setPrompt(""); setReference(""); setBusy(true); setError("");
+    const abort = new AbortController(); controller.current = abort;
+    let text = "", reasoning = "";
+    try {
+      const response = await fetch("/api/v1/chat/completions", {
+        method: "POST", signal: abort.signal, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: model.alias, stream: true, max_tokens: thinking ? 1024 : 512, reasoning_effort: thinking ? "medium" : "none", messages: history.map((m, index) => ({ role: m.role, content: m.image && index === history.length - 1 ? [{ type: "text", text: m.text }, { type: "image_url", image_url: { url: m.image } }] : m.text })) }),
+      });
+      if (!response.ok) { const data = await response.json(); throw new Error(data.error?.message || "模型暫時無法回應。"); }
+      if (!response.body) throw new Error("瀏覽器未提供串流回應。");
+      const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = "";
+      const event = (line: string) => {
+        if (!line.startsWith("data:")) return;
+        const raw = line.slice(5).trim(); if (!raw || raw === "[DONE]") return;
+        const data = JSON.parse(raw);
+        if (data.error) throw new Error(data.error.message || "模型回應中斷。");
+        const delta = data.choices?.[0]?.delta;
+        if (typeof delta?.content === "string") text += delta.content;
+        if (typeof delta?.reasoning_content === "string") reasoning += delta.reasoning_content;
+        if (typeof delta?.reasoning === "string") reasoning += delta.reasoning;
+        setMessages([...history, { role: "assistant", text, reasoning }]);
+      };
+      while (true) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        const lines = buffer.split("\n"); buffer = lines.pop() ?? "";
+        for (const line of lines) event(line);
+        if (done) { event(buffer); break; }
+      }
+      if (!text && !reasoning) throw new Error("模型沒有回傳內容，請重試。");
+    } catch (e) {
+      if (!abort.signal.aborted) setError(errorMessage(e));
+      if (!text && !reasoning) setMessages(history);
+    } finally { setBusy(false); controller.current = null; }
+  }
+
+  return <div className="space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{model.capabilities.map(c => capabilityLabels[c] || c).join("、")}</p><div className="flex gap-1"><Button size="sm" variant={thinking ? "secondary" : "ghost"} aria-pressed={thinking} disabled={busy} onClick={() => setThinking(!thinking)}>深入思考</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => { setMessages([]); setError(""); }}><Plus />新對話</Button></div></div>
+    <div className="min-h-64 max-h-[55svh] space-y-7 overflow-y-auto overscroll-contain rounded-xl border p-4 sm:p-6" aria-live="polite" aria-busy={busy}>
+      {!messages.length && <div className="py-14 text-center"><h2 className="text-2xl font-medium">想聊些什麼？</h2><p className="mt-3 text-sm text-muted-foreground">訊息會送到這台電腦上的 {model.title}。</p></div>}
+      {messages.map((m, i) => <article key={i} className="space-y-3"><p className="text-xs font-medium text-muted-foreground">{m.role === "user" ? "你" : model.title}</p>{m.image && <Image src={m.image} alt="你上傳的圖片" width={256} height={256} unoptimized className="max-h-56 w-auto rounded-lg object-contain" />}{m.reasoning && <details className="rounded-lg border px-3 py-2 text-sm text-muted-foreground"><summary className="cursor-pointer">思考過程</summary><div className="markdown mt-3"><Markdown remarkPlugins={[remarkGfm]}>{m.reasoning}</Markdown></div></details>}<div className="markdown break-words text-sm"><Markdown remarkPlugins={[remarkGfm]}>{m.text}</Markdown></div>{busy && i === messages.length - 1 && !m.text && <LoaderCircle className="size-4 animate-spin" aria-label="模型正在回應" />}</article>)}<div ref={end} />
+    </div>
+    {error && <p role="alert" className="text-sm">{error}</p>}
+    <form onSubmit={e => { e.preventDefault(); void submit(); }} className="space-y-3 rounded-xl border p-3">
+      {reference && <div className="flex items-center gap-3"><Image src={reference} alt="待送出的圖片" width={64} height={64} unoptimized className="size-16 rounded-lg object-cover" /><Button variant="ghost" size="icon-sm" aria-label="移除圖片" onClick={() => setReference("")}><X /></Button></div>}
+      <Textarea aria-label="訊息" placeholder="輸入訊息…" value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }} rows={3} disabled={busy} className="resize-none border-0 shadow-none focus-visible:ring-0" />
+      <div className="flex items-center justify-between gap-3">{model.capabilities.includes("vision") ? <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"><ImagePlus className="size-4" />附加圖片<input type="file" accept="image/png,image/jpeg" className="sr-only" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if (file) void fileDataURL(file).then(setReference).catch(e => setError(errorMessage(e))); e.target.value = ""; }} /></label> : <span className="text-xs text-muted-foreground">Shift + Enter 換行</span>}{busy ? <Button type="button" size="sm" variant="outline" onClick={() => controller.current?.abort()}><Square />停止顯示</Button> : <Button type="submit" size="icon" disabled={!prompt.trim()} aria-label="送出訊息"><ArrowUp /></Button>}</div>
+    </form>
+  </div>;
+}
+
+function Generator({ mode, model, jobs, onRefresh }: { mode: Exclude<Mode, "chat">; model: Deployment; jobs: Job[]; onRefresh: () => Promise<void> }) {
+  const [prompt, setPrompt] = useState("");
+  const [reference, setReference] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [duration, setDuration] = useState(5);
+  const [size, setSize] = useState(512);
+  const [seed, setSeed] = useState("");
+  const [language, setLanguage] = useState("zh");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [jobID, setJobID] = useState("");
+  const [submittedJob, setSubmittedJob] = useState<Job | null>(null);
+  const job = jobs.find(j => j.job_id === jobID) ?? submittedJob ?? jobs.find(j => j.alias === model.alias && ["generate-image", "generate-audio", "transcription", "diarization"].includes(j.kind));
+  const processing = busy || job?.state === "running";
+  const isInput = model.capabilities.some(c => c === "transcription" || c === "diarization");
+  const result = job?.state === "done" ? job.result : undefined;
+  const outputURL = typeof result?.url === "string" && result.url.startsWith("/api/v1/files/") ? result.url : undefined;
+  const transcript = typeof result?.text === "string" ? result.text : typeof result?.rttm === "string" ? result.rttm : undefined;
+
+  async function submit() {
+    setBusy(true); setError("");
+    try {
+      let response: Job;
+      if (isInput) {
+        if (!file || file.size > 64 * 1024 ** 2) throw new Error("請選擇 64 MB 以內的音訊檔案。");
+        const form = new FormData(); form.append("model", model.alias); form.append("file", file); form.append("language", language); form.append("traditional", "true");
+        if (model.capabilities.includes("diarization")) form.append("operation", "diarization");
+        response = await api<Job>("audio/transcriptions", { method: "POST", body: form });
+      } else {
+        const body = { model: model.alias, prompt, ...(seed ? { seed: Number(seed) } : {}), ...(mode === "image" ? { width: size, height: size, steps: 4, ...(reference ? { image: reference, strength: 0.75 } : {}) } : { duration_s: duration }) };
+        response = await post<Job>(mode === "image" ? "images" : "audio/generate", body);
+      }
+      setJobID(response.job_id); setSubmittedJob(response); await onRefresh();
+    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
+
+  return <div className="grid gap-6 lg:grid-cols-2">
+    <form className="space-y-5" onSubmit={e => { e.preventDefault(); void submit(); }}>
+      <div><h2 className="text-2xl font-medium">{isInput ? "讓聲音變成文字" : mode === "image" ? "把想像變成圖片" : model.capabilities.includes("music") ? "寫下你想聽的音樂" : "創作一段聲音"}</h2><p className="mt-2 text-sm text-muted-foreground">{model.capabilities.map(c => capabilityLabels[c] || c).join(" · ")}</p></div>
+      {isInput ? <><label className="block space-y-2 text-sm"><span>音訊檔案</span><Input type="file" accept="audio/*,video/mp4,video/webm" disabled={processing} onChange={e => setFile(e.target.files?.[0] ?? null)} /><span className="text-xs text-muted-foreground">最大 64 MB，最長 2 小時。可處理長度也受可用 VRAM 限制。</span></label>{model.capabilities.includes("transcription") && <label className="block space-y-2 text-sm"><span>語言</span><NativeSelect value={language} onChange={e => setLanguage(e.target.value)}><NativeSelectOption value="zh">中文，輸出繁體字</NativeSelectOption><NativeSelectOption value="en">English</NativeSelectOption><NativeSelectOption value="ja">日本語</NativeSelectOption></NativeSelect></label>}</> : <>
+        <label className="block space-y-2 text-sm"><span>描述</span><Textarea rows={6} maxLength={mode === "image" ? 2000 : 500} placeholder={mode === "image" ? "例如：午後陽光下的台南小巷，底片攝影" : "例如：Gentle piano, warm lo-fi beat, rainy afternoon"} value={prompt} onChange={e => setPrompt(e.target.value)} required disabled={processing} /></label>
+        {mode === "image" && <label className="block space-y-2 text-sm"><span>參考圖片，選填</span><Input type="file" accept="image/png,image/jpeg" disabled={processing} onChange={e => { const f = e.target.files?.[0]; if (f) void fileDataURL(f).then(setReference).catch(e => setError(errorMessage(e))); else setReference(""); }} />{reference && <Image src={reference} alt="生成參考圖片" width={128} height={128} unoptimized className="max-h-32 w-auto rounded-lg" />}</label>}
+        <div className="grid grid-cols-2 gap-4">{mode === "image" ? <label className="space-y-2 text-sm"><span>尺寸</span><NativeSelect value={size} onChange={e => setSize(Number(e.target.value))}>{[256, 384, 512].map(n => <NativeSelectOption key={n} value={n}>{n} × {n}</NativeSelectOption>)}</NativeSelect></label> : <label className="space-y-2 text-sm"><span>長度，秒</span><Input type="number" min={0.5} max={30} step={0.5} value={duration} onChange={e => setDuration(Number(e.target.value))} /></label>}<label className="space-y-2 text-sm"><span>種子，選填</span><Input type="number" min={0} max={2147483647} step={1} placeholder="隨機" value={seed} onChange={e => setSeed(e.target.value)} /></label></div>
+      </>}
+      {error && <p role="alert" className="text-sm">{error}</p>}
+      <Button type="submit" disabled={processing || (isInput ? !file : !prompt.trim())} className="w-full">{processing ? <><LoaderCircle className="animate-spin" />處理中</> : isInput ? "開始處理" : "開始生成"}</Button>
+      {job?.state === "running" && <Button type="button" variant="ghost" className="w-full" onClick={() => void api(`jobs/${job.job_id}`, { method: "DELETE" }).then(onRefresh).catch(e => setError(errorMessage(e)))}>取消，等待目前運算結束</Button>}
+    </form>
+    <div className="flex min-h-80 flex-col items-center justify-center gap-4 rounded-xl border p-5" aria-live="polite">
+      {!job && <p className="text-sm text-muted-foreground">你的結果會出現在這裡。</p>}
+      {job?.state === "running" && <><LoaderCircle className="size-6 animate-spin" /><p className="text-sm text-muted-foreground">模型正在處理，完成後會自動顯示。</p></>}
+      {job?.state === "error" && <p role="alert" className="break-words text-sm">{job.detail}</p>}
+      {outputURL && <>{mode === "image" ? <Image src={outputURL} width={512} height={512} alt={prompt || "生成的圖片"} unoptimized className="h-auto w-full rounded-lg" /> : <audio src={outputURL} controls className="w-full" />}<a href={outputURL} download className="inline-flex items-center gap-2 text-sm underline"><Download className="size-4" />下載{mode === "image" ? "圖片" : "音訊"}</a><p className="text-xs text-muted-foreground">檔案保留 24 小時{typeof result?.seed === "number" ? ` · 種子 ${result.seed}` : ""}</p></>}
+      {transcript && <><pre className="max-h-[50svh] w-full overflow-y-auto whitespace-pre-wrap break-words font-sans text-sm">{transcript}</pre><Button variant="outline" onClick={() => void navigator.clipboard.writeText(transcript).catch(e => setError(errorMessage(e)))}>複製結果</Button></>}
+      {result && typeof result.license === "string" && <p className="text-xs text-muted-foreground">授權：{result.license}</p>}
+    </div>
+  </div>;
+}

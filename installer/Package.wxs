@@ -1,0 +1,17 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="AIAS Store" Manufacturer="zyx1121" Version="$(var.MsiVersion)" UpgradeCode="A707BBE5-8913-491C-84ED-B566313BE70C" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer AIAS Store is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <SummaryInformation Description="AIAS $(var.ReleaseVersion), local AI model store" />
+    <StandardDirectory Id="ProgramFiles64Folder"><Directory Id="INSTALLFOLDER" Name="AIAS Store" /></StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Feature Id="Main" Title="AIAS Store" Level="1"><ComponentGroupRef Id="Payload" /></Feature>
+    <Property Id="ARPCOMMENTS" Value="Local AI store. Model data is retained when removing this MSI. Run the included cleanup script to delete it explicitly." />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/zyx1121/aias" />
+    <Property Id="WixShellExecTarget" Value="[#SetupLauncher]" />
+    <CustomAction Id="LaunchSetup" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence><Custom Action="LaunchSetup" After="InstallFinalize" Condition="NOT REMOVE AND UILevel &gt;= 4" /></InstallExecuteSequence>
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="installer/license.rtf" />
+  </Package>
+</Wix>

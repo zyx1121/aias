@@ -1,0 +1,14 @@
+@import "../base.css";
+@import "../zyx-theme.css";
+
+body { min-width: 320px; }
+.markdown { overflow-wrap: anywhere; }
+.markdown > * + * { margin-top: 0.75rem; }
+.markdown h1, .markdown h2, .markdown h3 { font-size: 24px; line-height: 32px; font-weight: 500; }
+.markdown p, .markdown li { font-size: 16px; line-height: 24px; }
+.markdown pre { overflow: auto; padding: 1rem; border-radius: var(--radius); background: var(--muted); font-size: 14px; line-height: 20px; }
+.markdown code { font-family: var(--font-mono); }
+.markdown ul, .markdown ol { padding-left: 1.5rem; }
+.markdown ul { list-style: disc; }
+.markdown ol { list-style: decimal; }
+.markdown a { text-decoration: underline; }

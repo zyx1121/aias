@@ -60,7 +60,13 @@ MAX_PROMPT_CHARS = 500
 # The loudest sample ends up here (-1 dBFS), so clips come out at a usable level.
 PEAK = 10 ** (-1 / 20)
 
-model = SPEC.cls.get_pretrained(MODEL, device="cuda")
+revision = os.environ.get("AUDIO_REVISION")
+source = MODEL
+if revision:
+    from huggingface_hub import snapshot_download
+    source = snapshot_download(MODEL, revision=revision,
+                               allow_patterns=["state_dict.bin", "compression_state_dict.bin"])
+model = SPEC.cls.get_pretrained(source, device="cuda")
 SAMPLE_RATE = int(model.sample_rate)
 CHANNELS = 1  # both are mono models
 # Loading leaves checkpoint buffers in PyTorch's cache; hand them back so the

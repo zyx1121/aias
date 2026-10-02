@@ -1,0 +1,21 @@
+# The private upstream accepts only the gateway's Tailscale path.
+nvidia.aias.zyx.tw, *.nvidia.aias.zyx.tw {
+    import access
+    tls {
+        dns cloudflare {env.CF_API_TOKEN_ZYX}
+        # This gateway cannot reach authoritative DNS over TCP 53.
+        # Let the CA validate the published record after a propagation delay.
+        propagation_delay 30s
+        propagation_timeout -1
+    }
+    header X-Robots-Tag "noindex, nofollow, noarchive"
+    @mcp path /mcp /mcp/*
+    respond @mcp 404
+    reverse_proxy 100.100.1.100:11401 {
+        flush_interval -1
+        transport http {
+            dial_timeout 10s
+            response_header_timeout 15m
+        }
+    }
+}
