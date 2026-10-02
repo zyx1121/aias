@@ -33,7 +33,7 @@
     "context": 2048,
     "license": "apache-2.0",
     "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "qwen2-5-3b-instruct-86e2e02a",
@@ -69,7 +69,7 @@
     "context": 2048,
     "license": "apache-2.0",
     "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "qwen2-5-coder-1-5b-instruct-2710f211",
@@ -87,7 +87,7 @@
     "context": 2048,
     "license": "apache-2.0",
     "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "qwen2-5-coder-3b-instruct-701cd702",
@@ -141,7 +141,7 @@
     "context": 2048,
     "license": "apache-2.0",
     "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "qwen3-4b-92e31154",
@@ -195,7 +195,7 @@
     "context": 2048,
     "license": "apache-2.0",
     "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "smollm2-360m-instruct-ffd15ef0",
@@ -213,7 +213,7 @@
     "context": 2048,
     "license": "apache-2.0",
     "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "smollm2-1-7b-instruct-158eeeb2",
@@ -231,7 +231,7 @@
     "context": 2048,
     "license": "apache-2.0",
     "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "tinyllama-1-1b-chat-v1-0-92ab9d01",
@@ -267,7 +267,7 @@
     "context": 2048,
     "license": "mit",
     "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "whisper-tiny-ae9903d7",
@@ -303,7 +303,7 @@
     "context": 448,
     "license": "apache-2.0",
     "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "whisper-small-315cfd00",
@@ -321,7 +321,7 @@
     "context": 448,
     "license": "apache-2.0",
     "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "whisper-medium-ff2558c0",
@@ -375,7 +375,7 @@
     "context": 2048,
     "license": "apache-2.0",
     "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "qwen2-5-coder-1-5b-instruct-int4-ov-46d91207",
@@ -393,7 +393,7 @@
     "context": 2048,
     "license": "apache-2.0",
     "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "qwen2-5-coder-3b-instruct-int4-ov-9a024149",
@@ -411,7 +411,7 @@
     "context": 2048,
     "license": "apache-2.0",
     "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "qwen2-5-coder-7b-instruct-int4-ov-640b122f",
@@ -537,7 +537,7 @@
     "context": 2048,
     "license": "apache-2.0",
     "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "qwen2-5-1-5b-instruct-int8-ov-c3cd19b5",
@@ -555,7 +555,7 @@
     "context": 2048,
     "license": "apache-2.0",
     "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "tinyllama-1-1b-chat-v1-0-int4-ov-6300097d",
@@ -609,7 +609,7 @@
     "context": 2048,
     "license": "mit",
     "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
-    "maturity": "experimental"
+    "maturity": "verified"
   },
   {
     "id": "deepseek-r1-distill-qwen-7b-int4-ov-875d1e98",

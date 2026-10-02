@@ -2,6 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -22,13 +25,57 @@ func TestBundledCatalogIsPinnedAndBackendSpecific(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(catalog.all()) < 18 {
-			t.Fatal("catalog expansion missing", intel, len(catalog.all()))
+		want := 28
+		if intel {
+			want = 18
+		}
+		if len(catalog.all()) != want {
+			t.Fatal("catalog expansion missing", intel, len(catalog.all()), want)
 		}
 		for _, r := range catalog.all() {
 			if (r.Engine == "openvino") != intel {
 				t.Fatal("foreign runtime recipe leaked into catalog", r.ID)
 			}
+		}
+	}
+}
+
+func TestCatalogRetainsVerificationOnlyForTheTestedRevision(t *testing.T) {
+	var bundled []Recipe
+	if err := json.Unmarshal(extraCatalog, &bundled); err != nil {
+		t.Fatal(err)
+	}
+	var tested Recipe
+	for _, r := range bundled {
+		if r.Engine == "vllm" && r.Maturity == "verified" {
+			tested = r
+			break
+		}
+	}
+	if tested.ID == "" {
+		t.Fatal("missing verified GPU recipe")
+	}
+	for _, sameRevision := range []bool{true, false} {
+		dir := t.TempDir()
+		saved := tested
+		saved.Maturity = "experimental"
+		if !sameRevision {
+			saved.Revision = strings.Repeat("a", 40)
+		}
+		data, err := json.Marshal([]Recipe{saved})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "recipes.json"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		catalog, err := newCatalog(dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := catalog.get(tested.ID)
+		if (got.Maturity == "verified") != sameRevision || got.Revision != saved.Revision {
+			t.Fatalf("verification or deployment revision changed: %+v", got)
 		}
 	}
 }
@@ -77,5 +124,34 @@ func TestStoreAvailabilityCountsSharedMemoryOnceAndPendingWork(t *testing.T) {
 	m.resources = func() Resources { return Resources{32768, 10000, 200000} }
 	if m.Snapshot()["availability"].(map[string]string)["qwen25"] != "needs-room" {
 		t.Fatal("pending model memory ignored")
+	}
+}
+
+func TestAvailabilityMatchesImmediateAdmission(t *testing.T) {
+	for _, intel := range []bool{false, true} {
+		m := testManager(t, &fakeDriver{})
+		catalog, err := newCatalog(m.stateDir, intel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.catalog = catalog
+		for _, total := range []int{4096, 10240, 32768} {
+			m.gpu = GPU{Shared: intel, Total: total, Free: total - 512, Used: 512}
+			for _, available := range []int64{3000, 16000, 30000} {
+				for _, disk := range []int64{1000, 60000, 200000} {
+					m.resources = func() Resources { return Resources{32768, available, disk} }
+					states := m.Snapshot()["availability"].(map[string]string)
+					for _, recipe := range catalog.all() {
+						plan, err := m.Plan(recipe.ID)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if plan.Fits != (states[recipe.ID] == "fits") {
+							t.Fatalf("store disagrees with admission: intel=%v total=%d available=%d disk=%d recipe=%s state=%s plan=%+v", intel, total, available, disk, recipe.ID, states[recipe.ID], plan)
+						}
+					}
+				}
+			}
+		}
 	}
 }

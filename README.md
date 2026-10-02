@@ -26,7 +26,7 @@ GET /health
 
 - **Install a Windows host** with one MSI. NVIDIA uses resumable WSL provisioning, Docker, and CUDA containers. Intel uses a bundled Windows OpenVINO runtime with direct Arc GPU access. Model runtimes download on demand.
 - **Inspect hardware** including Windows CPU, GPU, NPU candidates, memory, disks, and the memory and disk limits available to the selected runtime.
-- **Browse Hugging Face** by chat, image, or audio category, with search and continuous loading, and install supported recipes. The bundled catalog includes 28 NVIDIA and 18 Intel recipes, with pinned revisions. Ready models and recipes that fit current resources appear first. Other chat and Whisper results can be checked against shared architecture recipes before installation. Unsupported formats explain why they need a different runtime.
+- **Browse Hugging Face** by chat, image, or audio category, with search and continuous loading, and install supported recipes. The bundled catalog includes 28 NVIDIA and 18 Intel recipes, with pinned Hugging Face revisions. Ready models and recipes that fit current resources appear first. Other chat and Whisper results can be checked against shared architecture recipes before installation. Unsupported formats explain why they need a different runtime.
 - **Share resources** between multiple models. Admission checks GPU, RAM, disk, pending starts and downloads; models serving requests are protected from eviction. Idle models are stopped only after explicit approval of a resource plan.
 - **Use models** through streaming chat, text/image generation, music/sound generation, transcription, standalone diarization, HTTP APIs, and local MCP management.
 

@@ -26,7 +26,7 @@ try {
   $recipes = Invoke-RestMethod http://127.0.0.1:11842/api/v1/recipes -WebSession $session
   if ($recipes.recipes[0].engine -ne 'openvino') { throw 'Native catalog failed' }
   $page = Invoke-WebRequest http://127.0.0.1:11842/ -UseBasicParsing
-  if ($page.Content -notmatch 'AIAS') { throw 'Packaged web app is missing' }
+  if ($page.Content -notmatch '<title>AI App Store</title>') { throw 'Packaged web app is missing' }
   Write-Host 'Native Windows control plane and web app passed'
 } finally {
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
