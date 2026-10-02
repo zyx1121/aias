@@ -5,7 +5,7 @@ import {
   CornerScope,
   CornerTip,
 } from "@/components/corner-tip"
-import { ZyxMark } from "@/components/zyx-mark"
+import { AppMark } from "@/components/app-mark"
 import { cn } from "@/lib/utils"
 
 export { CornerTip }
@@ -113,9 +113,8 @@ function EdgeFade({ edge }: { edge: "top" | "bottom" }) {
  */
 
 /**
- * The top corners: the zyx mark, which mirrors itself on hover, and the page
- * nav. The mark links to `home`: "/" on www.zyx.tw, www.zyx.tw everywhere
- * else. Its tip says where: "Home" or the host.
+ * The top corners: the app mark and page navigation. The consuming shell
+ * supplies the destination and accessible label.
  */
 export function TopCorners({
   home = "https://www.zyx.tw",
@@ -146,8 +145,8 @@ export function TopCorners({
             aria-label={label}
             className="group rounded-sm outline-offset-4 focus-visible:outline-2"
           >
-            {/* 20 px tall, the corners' line height. */}
-            <ZyxMark className="h-5 w-auto group-hover:-scale-x-100 motion-safe:transition-transform motion-safe:duration-300" />
+            {/* Match the corners' 24 px line height. */}
+            <AppMark className="size-6" />
           </a>
         </CornerTip>
       </Corner>

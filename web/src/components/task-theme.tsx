@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 import { Moon, Sun } from "lucide-react"
+import { CornerTip } from "@/components/corner-tip"
 import { Button } from "@/components/ui/button"
 
 type Theme = "dark" | "light"
@@ -38,7 +39,7 @@ export function TaskThemeProvider({ children }: { children: ReactNode }) {
 export function TaskThemeToggle({ lang = "en" }: { lang?: "en" | "zh-TW" }) {
   const { theme, toggle } = useContext(ThemeContext)
   const label = lang === "zh-TW" ? (theme === "dark" ? "切換淺色" : "切換深色") : (theme === "dark" ? "Switch to light" : "Switch to dark")
-  return <Button type="button" variant="ghost" size="icon-sm" onClick={toggle} aria-label={label} title={label}>
+  return <CornerTip tip={label}><Button type="button" variant="ghost" size="icon-sm" onClick={toggle} aria-label={label}>
     {theme === "dark" ? <Sun aria-hidden /> : <Moon aria-hidden />}
-  </Button>
+  </Button></CornerTip>
 }

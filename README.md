@@ -26,7 +26,7 @@ GET /health
 
 - **Install a Windows host** with an MSI, resumable WSL provisioning, Docker, and NVIDIA container support. Model runtimes download on demand.
 - **Inspect hardware** including Windows CPU, GPU, NPU candidates, memory, disks, and the memory and disk limits actually available to WSL.
-- **Browse Hugging Face** and install supported recipes. A Hub search result without a recipe is discoverable but cannot be executed.
+- **Browse Hugging Face** by chat, image, or audio category, with search and continuous loading, and install supported recipes. A Hub search result without a recipe is discoverable but cannot be executed.
 - **Share resources** between multiple models. Admission checks GPU, RAM, disk, pending starts and downloads; busy and pinned models are protected from eviction.
 - **Use models** through streaming chat, text/image generation, music/sound generation, transcription, standalone diarization, HTTP APIs, and local MCP management.
 
@@ -52,7 +52,7 @@ Public access requires a TLS gateway and an explicit node domain. See [network s
 ## Use
 
 1. Open AIAS, choose a supported recipe, and inspect its resource plan. Confirm the listed evictions only when you want those models stopped.
-2. Select a ready model in **Workspace**. Its capabilities determine whether chat, image, or audio controls appear.
+2. Inspect hardware, memory and disk usage, and connection keys in **Status**. Select a ready model in **Workspace**. Its capabilities determine whether chat, image, or audio controls appear.
 3. The key dialog provides an inference key for applications and an administrator key for signing into the public store from another browser. Keep the administrator key private. Reveal the inference key in the key dialog when calling models from another application. This key cannot install, stop, or pin models.
 
 ```sh

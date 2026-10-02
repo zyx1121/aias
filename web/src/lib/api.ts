@@ -4,7 +4,7 @@ export type Job = { job_id: string; kind: string; alias: string; state: string; 
 export type Status = { deployments: Deployment[]; jobs: Job[]; gpu: { name: string; memory_total_mib: number; memory_used_mib: number; memory_free_mib: number }; budget_mib: number; reserved_mib: number; gpu_error?: string; domain: string; version: string };
 export type Plan = { fits: boolean; can_fit: boolean; need_mib: number; budget_mib: number; reserved_mib: number; free_mib: number; ram_mib: number; disk_mib: number; evict: string[]; reason?: string };
 export type HubModel = { id: string; pipeline_tag?: string; downloads: number; likes: number; gated: boolean | string; recipe_ids: string[]; source_url: string };
-export type Hardware = { cpu: { name: string; threads: number; cores?: number }; ram: { total_bytes: number; available_bytes: number }; runtime_ram: { total_bytes: number; available_bytes: number }; storage: { free_bytes: number; host_verified: boolean }; npu: { name: string }[]; host: { os?: string; age_seconds?: number }; backends: { id: string; available: boolean; reason?: string }[] };
+export type Hardware = { cpu: { name: string; threads: number; cores?: number }; ram: { total_bytes: number; available_bytes: number }; runtime_ram: { total_bytes: number; available_bytes: number }; storage: { free_bytes: number; total_bytes: number; virtual_free_bytes: number; host_verified: boolean; host_total_bytes: number; host_free_bytes: number; host_device: string }; npu: { name: string }[]; host: { os?: string; age_seconds?: number }; backends: { id: string; available: boolean; reason?: string }[] };
 
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1/${path}`, { ...options, credentials: "same-origin", headers: { ...(options?.body instanceof FormData ? {} : { "Content-Type": "application/json" }), ...options?.headers } });
@@ -16,7 +16,7 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
 export function post<T>(path: string, body: unknown = {}) { return api<T>(path, { method: "POST", body: JSON.stringify(body) }); }
 export const mib = (n: number) => `${(n / 1024).toFixed(1)} GiB`;
 export const bytes = (n?: number) => n == null ? "未取得" : `${(n / 1024 ** 3).toFixed(1)} GiB`;
-export const capabilityLabels: Record<string, string> = { chat: "聊天", vision: "看圖", "text-to-image": "文字生圖", "image-to-image": "圖生圖", transcription: "語音轉文字", diarization: "說話者分離", music: "音樂", "sound-effects": "音效" };
+export const capabilityLabels: Record<string, string> = { "text-generation": "聊天", "image-text-to-text": "多模態聊天", "text-to-audio": "音訊生成", "text-to-speech": "語音合成", "automatic-speech-recognition": "語音辨識", "audio-to-audio": "音訊轉換", "audio-classification": "音訊分類", chat: "聊天", vision: "看圖", "text-to-image": "文字生圖", "image-to-image": "圖生圖", transcription: "語音轉文字", diarization: "說話者分離", music: "音樂", "sound-effects": "音效" };
 export const phaseLabels: Record<string, string> = { ready: "已啟動", stopped: "已安裝", installing: "安裝中", starting: "啟動中", stopping: "停止中", error: "需要處理", unhealthy: "執行環境異常" };
 export function errorMessage(error: unknown) { return error instanceof Error ? error.message : "操作失敗，請稍後再試。"; }
 

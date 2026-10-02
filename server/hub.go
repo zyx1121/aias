@@ -1,0 +1,87 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+)
+
+// Hub filters are metadata only. Execution still requires a reviewed recipe.
+var hubCategories = map[string]string{
+	"all":   "",
+	"chat":  "or:text-generation,image-text-to-text,conversational",
+	"image": "or:text-to-image,image-to-image,unconditional-image-generation",
+	"audio": "or:text-to-audio,text-to-speech,automatic-speech-recognition,audio-to-audio,audio-classification,audio-text-to-text,voice-activity-detection",
+}
+
+var hubNextLink = regexp.MustCompile(`<([^>]+)>;\s*rel="?next"?`)
+
+func (a *App) hub(w http.ResponseWriter, r *http.Request) {
+	q, cursor, category := r.URL.Query().Get("q"), r.URL.Query().Get("cursor"), r.URL.Query().Get("category")
+	if category == "" {
+		category = "all"
+	}
+	filter, ok := hubCategories[category]
+	if !ok || len(q) > 160 || len(cursor) > 8192 {
+		apiError(w, 400, errors.New("invalid Hub category, search or cursor"))
+		return
+	}
+	params := url.Values{"limit": {"24"}, "sort": {"downloads"}, "direction": {"-1"}, "full": {"true"}}
+	if q != "" {
+		params.Set("search", q)
+	}
+	if filter != "" {
+		params.Set("filter", filter)
+	}
+	if cursor != "" {
+		params.Set("cursor", cursor)
+	}
+	// Never accept a continuation URL from the browser or follow a Link target.
+	req, _ := http.NewRequestWithContext(r.Context(), "GET", "https://huggingface.co/api/models?"+params.Encode(), nil)
+	resp, err := a.client.Do(req)
+	if err != nil {
+		apiError(w, 502, errors.New("Hugging Face is temporarily unavailable"))
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		apiError(w, 502, errors.New("Hugging Face rejected the search; please try again later"))
+		return
+	}
+	var rows []map[string]any
+	if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&rows) != nil {
+		apiError(w, 502, errors.New("invalid Hub response"))
+		return
+	}
+	next := ""
+	if match := hubNextLink.FindStringSubmatch(resp.Header.Get("Link")); len(match) > 1 {
+		u, err := url.Parse(match[1])
+		if err != nil || u.Scheme != "https" || u.Host != "huggingface.co" || u.User != nil || u.Path != "/api/models" {
+			apiError(w, 502, errors.New("invalid Hub continuation"))
+			return
+		}
+		next = u.Query().Get("cursor")
+		if len(next) > 8192 || (next != "" && next == cursor) {
+			apiError(w, 502, errors.New("invalid Hub cursor"))
+			return
+		}
+	}
+	models := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		id, _ := row["id"].(string)
+		if id == "" {
+			continue
+		}
+		ids := []string{}
+		for _, recipe := range recipes {
+			if recipe.HFRepo == id {
+				ids = append(ids, recipe.ID)
+			}
+		}
+		models = append(models, map[string]any{"id": id, "pipeline_tag": row["pipeline_tag"], "downloads": row["downloads"], "likes": row["likes"], "gated": row["gated"], "recipe_ids": ids, "source_url": "https://huggingface.co/" + id})
+	}
+	jsonReply(w, 200, map[string]any{"models": models, "next_cursor": next})
+}

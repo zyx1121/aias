@@ -9,7 +9,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -247,43 +246,6 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 	default:
 		apiError(w, 404, errors.New("API route not found"))
 	}
-}
-
-func (a *App) hub(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query().Get("q")
-	if len(q) > 160 {
-		apiError(w, 400, errors.New("search is too long"))
-		return
-	}
-	u := "https://huggingface.co/api/models?limit=24&sort=downloads&direction=-1&full=true&search=" + url.QueryEscape(q)
-	req, _ := http.NewRequestWithContext(r.Context(), "GET", u, nil)
-	resp, err := a.client.Do(req)
-	if err != nil {
-		apiError(w, 502, errors.New("Hugging Face is temporarily unavailable"))
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		apiError(w, 502, errors.New("Hugging Face rejected the search"))
-		return
-	}
-	var rows []map[string]any
-	if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&rows) != nil {
-		apiError(w, 502, errors.New("invalid Hub response"))
-		return
-	}
-	models := make([]map[string]any, 0, len(rows))
-	for _, row := range rows {
-		id, _ := row["id"].(string)
-		ids := []string{}
-		for _, recipe := range recipes {
-			if recipe.HFRepo == id {
-				ids = append(ids, recipe.ID)
-			}
-		}
-		models = append(models, map[string]any{"id": id, "pipeline_tag": row["pipeline_tag"], "downloads": row["downloads"], "likes": row["likes"], "gated": row["gated"], "recipe_ids": ids, "source_url": "https://huggingface.co/" + id})
-	}
-	jsonReply(w, 200, map[string]any{"models": models})
 }
 
 func (a *App) alias(r *http.Request, model string) (string, error) {
