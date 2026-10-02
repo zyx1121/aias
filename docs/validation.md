@@ -1,6 +1,6 @@
 # Development validation
 
-This document records evidence for `0.2.0-dev.1` on king. It does not claim validation on hardware or fresh-machine flows that were not exercised.
+This document records development validation on king (RTX 3080) and laptop (Intel Arc 130T). Each section names the version and hardware exercised. It does not claim validation on other hardware or fresh-machine flows.
 
 ## Automated checks
 
@@ -33,7 +33,7 @@ Safari loaded 24, 48, and 72 unique Hub results by scrolling, and image and audi
 
 ## Not yet validated
 
-A clean Windows machine without WSL, actual reboot continuation, Intel/NPU/CPU execution, and RTX 50-series AudioCraft. The development MSI is unsigned. Successful upgrade on king is not evidence of a fresh-machine reboot test. All recipes remain experimental, since one GPU is not a compatibility matrix.
+A clean Windows machine without WSL, actual reboot continuation, NPU/CPU inference, and RTX 50-series AudioCraft remain unvalidated. The development MSI is unsigned. Successful upgrades are not evidence of a fresh-machine reboot test. A verified recipe means its pinned model passed the checks on the GPU named below; it is not a compatibility guarantee for every GPU or an evaluation of general answer quality.
 
 
 ## 0.3.0 development validation
@@ -43,3 +43,42 @@ Intel laptop: ASUS Vivobook 14, Core Ultra 5 225H, Intel Arc 130T driver 32.0.10
 The shared resolver verifies immutable HF revisions, safe architecture families, safetensors or complete OpenVINO IR, and conservative resource estimates. Tests cover rejected gated/remote-code/quantized/oversized formats, persistent aliases, revision pinning, and shared-memory admission with busy-model protection. Windows builds use a native resource adapter and job objects that terminate owned workers with the control plane.
 
 The MSI bundles both backend executables and native Python inference dependencies. CI checks the actual installed Windows control plane, login, static UI, and RAM/disk inventory without claiming GPU execution on the hosted runner. Fresh NVIDIA WSL reboot-continuation remains a separate validation requirement.
+
+
+## 0.3.0-dev.2 catalog coverage
+
+The bundled catalog expands from 8 to 28 NVIDIA recipes and from 3 to 18 Intel recipes. Revisions come from live Hugging Face metadata and are immutable. The same shared resolver remains available for additional compatible repositories. The store puts ready models first, then models that fit available resources, then models that require freeing memory, and finally models exceeding memory or disk capacity. Within each group, verified recipes precede experimental ones.
+
+The resource snapshot is read-only. Unit tests cover RAM, shared Intel memory counted once, pending starts and downloads, GPU capacity, disk constraints, and preservation of deployment state. Catalog reload tests retain verification only when the saved revision matches the tested revision. Web tests cover ordering across loaded Hub pages without dropping or duplicating results. Go race tests and vet, TypeScript, web tests, lint, and production export pass on sandbox.
+
+### RTX 3080, vLLM
+
+Eleven additional recipes were installed, started, called through the authenticated Go API, and stopped. The original Qwen3 and Qwen3.5 deployments were restored afterward. Chat checks exercise nonstream arithmetic, SSE completion, and multiturn recall. Speech checks transcribe the real JFK audio fixture twice with an explicit English language parameter.
+
+| Models | Result |
+|---|---|
+| SmolLM2 135M, 360M, 1.7B Instruct | Nonstream, streaming, and recall checks passed |
+| Qwen2.5 Coder 0.5B and 1.5B Instruct | Nonstream, streaming, and recall checks passed |
+| Qwen2.5 1.5B Instruct and Qwen3 1.7B | Nonstream, streaming, and recall checks passed |
+| Whisper base and small | Both repetitions returned the expected speech text |
+| TinyLlama 1.1B Chat | Runtime and streaming passed, but recall and exact-output quality were inconsistent; remains experimental |
+| DeepSeek R1 Distill Qwen 1.5B | Nonstream, streaming, and recall passed with a 1,024-token output budget; reasoning and final answers were checked separately |
+
+The ten recipes with successful functional and basic answer checks are marked verified at their tested revisions. Larger Qwen variants remain available with conservative resource estimates and an experimental label. For example, the full-precision Qwen3 4B and 8B recipes exceed the RTX 3080 budget and are shown below models that fit.
+
+
+### Intel Arc 130T, OpenVINO 2026.2
+
+Eight additional recipes were installed and exercised with nonstream arithmetic, SSE completion, multiturn recall, and simultaneous requests to the new model and the existing Qwen2.5 model. The original three models remained loaded throughout. A test-harness variable-shadowing error interrupted concurrency checks during the initial run; the corrected suite was rerun for all eight models and completed without transport or runtime errors.
+
+| Models | Result |
+|---|---|
+| Qwen2.5 Coder 0.5B, 1.5B, and 3B INT4 | Chat, recall, and simultaneous requests passed |
+| Qwen3 1.7B INT8 and Qwen2.5 1.5B Instruct INT8 | Chat, recall, and simultaneous requests passed |
+| DeepSeek R1 Distill Qwen 1.5B INT4 | Chat, recall, and simultaneous requests passed; final answers checked after reasoning with a 1,024-token output budget |
+| Qwen2 0.5B INT4 | Runtime passed; misspelled the remembered word and changed the requested phrase; remains experimental |
+| TinyLlama 1.1B Chat INT4 | Runtime and recall passed; arithmetic output repeated until its token limit; remains experimental |
+
+Six Intel recipes and ten NVIDIA recipes are marked verified. The nineteen newly exercised recipes all completed inference, but the three with observed answer-quality issues remain experimental. These small checks establish basic functionality, not a benchmark score or a general accuracy guarantee.
+
+The same existing app mark is supplied as SVG, PNG, ICO, and Apple icon assets. Browser metadata uses only `AI App Store`. Container and Windows installer smoke checks assert the new page title. The Windows package version is `0.3.2`, corresponding to release `0.3.0-dev.2`.

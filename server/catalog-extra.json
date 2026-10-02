@@ -1,0 +1,632 @@
+[
+  {
+    "id": "qwen2-5-0-5b-instruct-4b05be1d",
+    "title": "Qwen2.5-0.5B-Instruct",
+    "engine": "vllm",
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "hf_repo": "Qwen/Qwen2.5-0.5B-Instruct",
+    "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 3179,
+    "ram_mib": 4015,
+    "disk_mib": 46885,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "qwen2-5-1-5b-instruct-4966979a",
+    "title": "Qwen2.5-1.5B-Instruct",
+    "engine": "vllm",
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "hf_repo": "Qwen/Qwen2.5-1.5B-Instruct",
+    "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 5582,
+    "ram_mib": 6017,
+    "disk_mib": 50889,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "verified"
+  },
+  {
+    "id": "qwen2-5-3b-instruct-86e2e02a",
+    "title": "Qwen2.5-3B-Instruct",
+    "engine": "vllm",
+    "model": "Qwen/Qwen2.5-3B-Instruct",
+    "hf_repo": "Qwen/Qwen2.5-3B-Instruct",
+    "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 9112,
+    "ram_mib": 8958,
+    "disk_mib": 56773,
+    "context": 2048,
+    "license": "other",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "qwen2-5-coder-0-5b-instruct-da7f3071",
+    "title": "Qwen2.5-Coder-0.5B-Instruct",
+    "engine": "vllm",
+    "model": "Qwen/Qwen2.5-Coder-0.5B-Instruct",
+    "hf_repo": "Qwen/Qwen2.5-Coder-0.5B-Instruct",
+    "revision": "ea3f2471cf1b1f0db85067f1ef93848e38e88c25",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 3179,
+    "ram_mib": 4015,
+    "disk_mib": 46885,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "verified"
+  },
+  {
+    "id": "qwen2-5-coder-1-5b-instruct-2710f211",
+    "title": "Qwen2.5-Coder-1.5B-Instruct",
+    "engine": "vllm",
+    "model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+    "hf_repo": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+    "revision": "2e1fd397ee46e1388853d2af2c993145b0f1098a",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 5582,
+    "ram_mib": 6017,
+    "disk_mib": 50889,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "verified"
+  },
+  {
+    "id": "qwen2-5-coder-3b-instruct-701cd702",
+    "title": "Qwen2.5-Coder-3B-Instruct",
+    "engine": "vllm",
+    "model": "Qwen/Qwen2.5-Coder-3B-Instruct",
+    "hf_repo": "Qwen/Qwen2.5-Coder-3B-Instruct",
+    "revision": "488639f1ff808d1d3d0ba301aef8c11461451ec5",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 9112,
+    "ram_mib": 8958,
+    "disk_mib": 56773,
+    "context": 2048,
+    "license": "other",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "qwen2-5-math-1-5b-instruct-3686b346",
+    "title": "Qwen2.5-Math-1.5B-Instruct",
+    "engine": "vllm",
+    "model": "Qwen/Qwen2.5-Math-1.5B-Instruct",
+    "hf_repo": "Qwen/Qwen2.5-Math-1.5B-Instruct",
+    "revision": "aafeb0fc6f22cbf0eaeed126eff8be45b0360a35",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 5582,
+    "ram_mib": 6017,
+    "disk_mib": 50889,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "qwen3-1-7b-64739e94",
+    "title": "Qwen3-1.7B",
+    "engine": "vllm",
+    "model": "Qwen/Qwen3-1.7B",
+    "hf_repo": "Qwen/Qwen3-1.7B",
+    "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 6699,
+    "ram_mib": 6948,
+    "disk_mib": 52751,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "verified"
+  },
+  {
+    "id": "qwen3-4b-92e31154",
+    "title": "Qwen3-4B",
+    "engine": "vllm",
+    "model": "Qwen/Qwen3-4B",
+    "hf_repo": "Qwen/Qwen3-4B",
+    "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 11255,
+    "ram_mib": 10745,
+    "disk_mib": 60345,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "qwen3-8b-a82fd547",
+    "title": "Qwen3-8B",
+    "engine": "vllm",
+    "model": "Qwen/Qwen3-8B",
+    "hf_repo": "Qwen/Qwen3-8B",
+    "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 20796,
+    "ram_mib": 18695,
+    "disk_mib": 76246,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "smollm2-135m-instruct-b68b303b",
+    "title": "SmolLM2-135M-Instruct",
+    "engine": "vllm",
+    "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+    "hf_repo": "HuggingFaceTB/SmolLM2-135M-Instruct",
+    "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 2356,
+    "ram_mib": 3329,
+    "disk_mib": 45514,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "verified"
+  },
+  {
+    "id": "smollm2-360m-instruct-ffd15ef0",
+    "title": "SmolLM2-360M-Instruct",
+    "engine": "vllm",
+    "model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+    "hf_repo": "HuggingFaceTB/SmolLM2-360M-Instruct",
+    "revision": "a10cc1512eabd3dde888204e902eca88bddb4951",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 2877,
+    "ram_mib": 3763,
+    "disk_mib": 46381,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "verified"
+  },
+  {
+    "id": "smollm2-1-7b-instruct-158eeeb2",
+    "title": "SmolLM2-1.7B-Instruct",
+    "engine": "vllm",
+    "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+    "hf_repo": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+    "revision": "31b70e2e869a7173562077fd711b654946d38674",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 5966,
+    "ram_mib": 6337,
+    "disk_mib": 51529,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "verified"
+  },
+  {
+    "id": "tinyllama-1-1b-chat-v1-0-92ab9d01",
+    "title": "TinyLlama-1.1B-Chat-v1.0",
+    "engine": "vllm",
+    "model": "TinyLlama/TinyLlama-1.1B-Chat-v1.0",
+    "hf_repo": "TinyLlama/TinyLlama-1.1B-Chat-v1.0",
+    "revision": "fe8a4ea1ffedaf415f4da2f062534de366a451e6",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 4566,
+    "ram_mib": 5171,
+    "disk_mib": 49197,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "deepseek-r1-distill-qwen-1-5b-c7dd8b47",
+    "title": "DeepSeek-R1-Distill-Qwen-1.5B",
+    "engine": "vllm",
+    "model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+    "hf_repo": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+    "revision": "ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 6116,
+    "ram_mib": 6462,
+    "disk_mib": 51780,
+    "context": 2048,
+    "license": "mit",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "verified"
+  },
+  {
+    "id": "whisper-tiny-ae9903d7",
+    "title": "whisper-tiny",
+    "engine": "vllm",
+    "model": "openai/whisper-tiny",
+    "hf_repo": "openai/whisper-tiny",
+    "revision": "169d4a4341b33bc18d8881c4b69c2e104e1cc0af",
+    "capabilities": [
+      "transcription"
+    ],
+    "vram_mib": 1110,
+    "ram_mib": 3145,
+    "disk_mib": 45289,
+    "context": 448,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "whisper-base-6a4aa629",
+    "title": "whisper-base",
+    "engine": "vllm",
+    "model": "openai/whisper-base",
+    "hf_repo": "openai/whisper-base",
+    "revision": "e37978b90ca9030d5170a5c07aadb050351a65bb",
+    "capabilities": [
+      "transcription"
+    ],
+    "vram_mib": 1190,
+    "ram_mib": 3211,
+    "disk_mib": 45554,
+    "context": 448,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "verified"
+  },
+  {
+    "id": "whisper-small-315cfd00",
+    "title": "whisper-small",
+    "engine": "vllm",
+    "model": "openai/whisper-small",
+    "hf_repo": "openai/whisper-small",
+    "revision": "973afd24965f72e36ca33b3055d56a652f456b4d",
+    "capabilities": [
+      "transcription"
+    ],
+    "vram_mib": 1577,
+    "ram_mib": 3534,
+    "disk_mib": 46845,
+    "context": 448,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "verified"
+  },
+  {
+    "id": "whisper-medium-ff2558c0",
+    "title": "whisper-medium",
+    "engine": "vllm",
+    "model": "openai/whisper-medium",
+    "hf_repo": "openai/whisper-medium",
+    "revision": "abdf7c39ab9d0397620ccaea8974cc764cd0953e",
+    "capabilities": [
+      "transcription"
+    ],
+    "vram_mib": 2772,
+    "ram_mib": 4529,
+    "disk_mib": 50828,
+    "context": 448,
+    "license": "apache-2.0",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "whisper-large-v3-turbo-db16fd52",
+    "title": "whisper-large-v3-turbo",
+    "engine": "vllm",
+    "model": "openai/whisper-large-v3-turbo",
+    "hf_repo": "openai/whisper-large-v3-turbo",
+    "revision": "41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+    "capabilities": [
+      "transcription"
+    ],
+    "vram_mib": 2875,
+    "ram_mib": 4615,
+    "disk_mib": 48086,
+    "context": 448,
+    "license": "mit",
+    "description": "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "qwen2-5-coder-0-5b-instruct-int4-ov-7d340415",
+    "title": "Qwen2.5-Coder-0.5B-Instruct-int4-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/Qwen2.5-Coder-0.5B-Instruct-int4-ov",
+    "hf_repo": "OpenVINO/Qwen2.5-Coder-0.5B-Instruct-int4-ov",
+    "revision": "339876973306da551969e2d88991b7053be2029c",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 2683,
+    "disk_mib": 2683,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "verified"
+  },
+  {
+    "id": "qwen2-5-coder-1-5b-instruct-int4-ov-46d91207",
+    "title": "Qwen2.5-Coder-1.5B-Instruct-int4-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/Qwen2.5-Coder-1.5B-Instruct-int4-ov",
+    "hf_repo": "OpenVINO/Qwen2.5-Coder-1.5B-Instruct-int4-ov",
+    "revision": "3727da92d6202a996e555911c9725afd7ea54c4a",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 3814,
+    "disk_mib": 3814,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "verified"
+  },
+  {
+    "id": "qwen2-5-coder-3b-instruct-int4-ov-9a024149",
+    "title": "Qwen2.5-Coder-3B-Instruct-int4-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/Qwen2.5-Coder-3B-Instruct-int4-ov",
+    "hf_repo": "OpenVINO/Qwen2.5-Coder-3B-Instruct-int4-ov",
+    "revision": "3ed0cd90e9b8abb148df6d0c570be70a7a6fb840",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 5519,
+    "disk_mib": 5519,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "verified"
+  },
+  {
+    "id": "qwen2-5-coder-7b-instruct-int4-ov-640b122f",
+    "title": "Qwen2.5-Coder-7B-Instruct-int4-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/Qwen2.5-Coder-7B-Instruct-int4-ov",
+    "hf_repo": "OpenVINO/Qwen2.5-Coder-7B-Instruct-int4-ov",
+    "revision": "25d797085dbbe41b1aa8d32bc9ab1e35b7ac10f4",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 10617,
+    "disk_mib": 10617,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "qwen2-0-5b-instruct-int4-ov-93fd5f5f",
+    "title": "Qwen2-0.5B-Instruct-int4-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/Qwen2-0.5B-Instruct-int4-ov",
+    "hf_repo": "OpenVINO/Qwen2-0.5B-Instruct-int4-ov",
+    "revision": "e1152fa9f77f3fa6a3f19b4210529a65e549e72b",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 2753,
+    "disk_mib": 2753,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "qwen2-5-7b-instruct-int4-ov-42224856",
+    "title": "Qwen2.5-7B-Instruct-int4-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/Qwen2.5-7B-Instruct-int4-ov",
+    "hf_repo": "OpenVINO/Qwen2.5-7B-Instruct-int4-ov",
+    "revision": "51f38f02586876c08ca2a604224da20ea61685b8",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 10568,
+    "disk_mib": 10568,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "qwen3-4b-int4-ov-2e1e964f",
+    "title": "Qwen3-4B-int4-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/Qwen3-4B-int4-ov",
+    "hf_repo": "OpenVINO/Qwen3-4B-int4-ov",
+    "revision": "b467368d16b75df14055562fe927ae8e1f15f7ef",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 6387,
+    "disk_mib": 6387,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "qwen3-8b-int4-ov-75f5d89f",
+    "title": "Qwen3-8B-int4-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/Qwen3-8B-int4-ov",
+    "hf_repo": "OpenVINO/Qwen3-8B-int4-ov",
+    "revision": "5c47abf4b8e12ebe8e99745bb0c1ec17e0c0abcc",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 11332,
+    "disk_mib": 11332,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "qwen3-0-6b-int8-ov-6a48c539",
+    "title": "Qwen3-0.6B-int8-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/Qwen3-0.6B-int8-ov",
+    "hf_repo": "OpenVINO/Qwen3-0.6B-int8-ov",
+    "revision": "ac8e917fb8350f528ada41b02c60ea3a2853955f",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 3209,
+    "disk_mib": 3209,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "qwen3-1-7b-int8-ov-8bc8c68d",
+    "title": "Qwen3-1.7B-int8-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/Qwen3-1.7B-int8-ov",
+    "hf_repo": "OpenVINO/Qwen3-1.7B-int8-ov",
+    "revision": "551bacb49b6e218f270b695c6ad48aada172e65f",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 5355,
+    "disk_mib": 5355,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "verified"
+  },
+  {
+    "id": "qwen2-5-1-5b-instruct-int8-ov-c3cd19b5",
+    "title": "Qwen2.5-1.5B-Instruct-int8-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/Qwen2.5-1.5B-Instruct-int8-ov",
+    "hf_repo": "OpenVINO/Qwen2.5-1.5B-Instruct-int8-ov",
+    "revision": "dfa45b7f439562fc610c0069de99298d1f7bc172",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 5018,
+    "disk_mib": 5018,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "verified"
+  },
+  {
+    "id": "tinyllama-1-1b-chat-v1-0-int4-ov-6300097d",
+    "title": "TinyLlama-1.1B-Chat-v1.0-int4-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/TinyLlama-1.1B-Chat-v1.0-int4-ov",
+    "hf_repo": "OpenVINO/TinyLlama-1.1B-Chat-v1.0-int4-ov",
+    "revision": "72fd31b87453f00cb4dec2e92fa790c220d909bb",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 3260,
+    "disk_mib": 3260,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "tinyllama-1-1b-chat-v1-0-int8-ov-cb8c7b28",
+    "title": "TinyLlama-1.1B-Chat-v1.0-int8-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/TinyLlama-1.1B-Chat-v1.0-int8-ov",
+    "hf_repo": "OpenVINO/TinyLlama-1.1B-Chat-v1.0-int8-ov",
+    "revision": "931a1c937a7e90bbf2bec29a1f4eed90da4f8f61",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 4158,
+    "disk_mib": 4158,
+    "context": 2048,
+    "license": "apache-2.0",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "experimental"
+  },
+  {
+    "id": "deepseek-r1-distill-qwen-1-5b-int4-ov-d0de9f44",
+    "title": "DeepSeek-R1-Distill-Qwen-1.5B-int4-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/DeepSeek-R1-Distill-Qwen-1.5B-int4-ov",
+    "hf_repo": "OpenVINO/DeepSeek-R1-Distill-Qwen-1.5B-int4-ov",
+    "revision": "2b0c1510bd75adf4dc3910025b32a973ca9edc8a",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 4732,
+    "disk_mib": 4732,
+    "context": 2048,
+    "license": "mit",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "verified"
+  },
+  {
+    "id": "deepseek-r1-distill-qwen-7b-int4-ov-875d1e98",
+    "title": "DeepSeek-R1-Distill-Qwen-7B-int4-ov",
+    "engine": "openvino",
+    "model": "OpenVINO/DeepSeek-R1-Distill-Qwen-7B-int4-ov",
+    "hf_repo": "OpenVINO/DeepSeek-R1-Distill-Qwen-7B-int4-ov",
+    "revision": "2289df1947a953eebd1fcd664a310e9fd68a4e0d",
+    "capabilities": [
+      "chat"
+    ],
+    "vram_mib": 0,
+    "ram_mib": 10617,
+    "disk_mib": 10617,
+    "context": 2048,
+    "license": "mit",
+    "description": "Shared OpenVINO chat recipe using the Intel GPU and system memory.",
+    "maturity": "experimental"
+  }
+]
