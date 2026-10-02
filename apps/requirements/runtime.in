@@ -1,0 +1,6 @@
+gradio==6.29.1
+transformers==5.18.0
+torch==2.8.0+cpu
+onnxruntime==1.30.0
+opencv-python-headless==4.13.0.92
+pillow==12.1.1

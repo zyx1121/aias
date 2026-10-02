@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { Applications } from "@/components/applications";
+import type { Application } from "@/lib/applications";
 import { availabilityLabels, compatibilityMessage, hubCompatibility, orderHubModels, orderRecipes } from "@/lib/catalog-order";
 import { api, post, capabilityLabels, errorMessage, mib, phaseLabels, type HubModel, type Recipe, type Status } from "@/lib/api";
 
@@ -14,11 +16,12 @@ const categories = [
   { id: "chat", label: "聊天", capabilities: ["chat"] },
   { id: "image", label: "圖片", capabilities: ["text-to-image", "image-to-image"] },
   { id: "audio", label: "音訊", capabilities: ["transcription", "diarization", "music", "sound-effects"] },
+  { id: "apps", label: "應用", capabilities: [] },
 ] as const;
 type Category = typeof categories[number]["id"];
-type Props = { recipes: Recipe[]; status: Status | null; busy: boolean; active: boolean; onPreview: (recipe: Recipe) => void; onUse: (id: string) => void };
+type Props = { applications: Application[] | null; onStartApp: (app: Application) => void; onStopApp: (id: string) => void; onUninstallApp: (id: string) => Promise<void>; recipes: Recipe[]; status: Status | null; busy: boolean; active: boolean; onPreview: (recipe: Recipe) => void; onUse: (id: string) => void };
 
-export function CatalogBrowser({ recipes, status, busy, active, onPreview, onUse }: Props) {
+export function CatalogBrowser({ applications, onStartApp, onStopApp, onUninstallApp, recipes, status, busy, active, onPreview, onUse }: Props) {
   const [category, setCategory] = useState<Category>("all");
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
@@ -38,18 +41,19 @@ export function CatalogBrowser({ recipes, status, busy, active, onPreview, onUse
     `${recipe.title} ${recipe.hf_repo}`.toLowerCase().includes(query.toLowerCase()),
   ), status);
 
-  return <section className="space-y-8" aria-label="模型商店">
+  return <section className="space-y-8" aria-label="AI App Store">
     <div className="space-y-4">
       <form className="flex gap-2" role="search" onSubmit={event => { event.preventDefault(); setQuery(draft.trim()); setVisibleCount(24); }}>
-        <Input aria-label="搜尋 Hugging Face 模型" placeholder="搜尋 Hugging Face 模型" maxLength={status?.gpu?.backend === "openvino" ? 151 : 160} value={draft} onChange={event => setDraft(event.target.value)} />
+        <Input aria-label="搜尋模型或應用" placeholder="搜尋模型或應用" maxLength={status?.gpu?.backend === "openvino" ? 151 : 160} value={draft} onChange={event => setDraft(event.target.value)} />
         <Button type="submit" variant="outline" aria-label="搜尋"><Search /></Button>
         {(query || draft) && <Button type="button" variant="ghost" aria-label="清除搜尋" onClick={() => { setDraft(""); setQuery(""); setVisibleCount(24); }}><X /></Button>}
       </form>
-      <div role="group" aria-label="模型分類" className="flex flex-wrap gap-2">
-        {categories.map(item => <Button key={item.id} variant={category === item.id ? "secondary" : "ghost"} aria-pressed={category === item.id} onClick={() => { setCategory(item.id); setVisibleCount(24); }}>{item.label}</Button>)}
+      <div role="group" aria-label="商店分類" className="flex flex-wrap gap-2">
+        {categories.filter(item => item.id !== "apps" || applications !== null).map(item => <Button key={item.id} variant={category === item.id ? "secondary" : "ghost"} aria-pressed={category === item.id} onClick={() => { setCategory(item.id); setVisibleCount(24); }}>{item.label}</Button>)}
       </div>
     </div>
-    {available.length > 0 && <section className="space-y-4" aria-label="可安裝模型">
+    {applications && (category === "apps" || category === "all") && <Applications apps={applications} query={query} busy={busy} onStart={onStartApp} onStop={onStopApp} onUninstall={onUninstallApp} />}
+    {category !== "apps" && available.length > 0 && <section className="space-y-4" aria-label="可安裝模型">
       <div className="grid gap-4 md:grid-cols-2">{available.slice(0, visibleCount).map(recipe => {
         const deployment = status?.deployments.find(d => d.recipe_id === recipe.id);
         return <Card key={recipe.id}><CardContent className="flex h-full flex-col gap-4 pt-5">
@@ -60,11 +64,11 @@ export function CatalogBrowser({ recipes, status, busy, active, onPreview, onUse
       })}</div>
       {visibleCount < available.length && <div ref={recipeSentinel} className="flex justify-center py-4"><Button variant="ghost" onClick={() => setVisibleCount(count => count + 24)}>載入更多模型（{Math.min(visibleCount, available.length)} / {available.length}）</Button></div>}
     </section>}
-    {status && visibleCount >= available.length && <HubResults key={`${category}:${query}:${status?.gpu?.backend}`} category={category} query={query} recipes={recipes} status={status} busy={busy} active={active} onPreview={onPreview} onUse={onUse} />}
+    {category !== "apps" && status && visibleCount >= available.length && <HubResults key={`${category}:${query}:${status?.gpu?.backend}`} category={category} query={query} recipes={recipes} status={status} busy={busy} active={active} onPreview={onPreview} onUse={onUse} />}
   </section>;
 }
 
-function HubResults({ category, query, recipes, status, busy, active, onPreview, onUse }: { category: Category; query: string; recipes: Recipe[]; status: Status | null; busy: boolean; active: boolean; onPreview: Props["onPreview"]; onUse: Props["onUse"] }) {
+function HubResults({ category, query, recipes, status, busy, active, onPreview, onUse }: { category: Exclude<Category, "apps">; query: string; recipes: Recipe[]; status: Status | null; busy: boolean; active: boolean; onPreview: Props["onPreview"]; onUse: Props["onUse"] }) {
   const [models, setModels] = useState<HubModel[]>([]);
   const [resolving, setResolving] = useState("");
   const [compatibilityErrors, setCompatibilityErrors] = useState<Record<string, string>>({});

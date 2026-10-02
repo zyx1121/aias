@@ -125,6 +125,17 @@ try {
 
   Step 'Inspecting CPU, GPU, NPU, memory and storage'
   & "$AppDir\scripts\inventory.ps1"
+  Step 'Checking WSL'
+  if (-not (Test-WslReady)) {
+    Write-Host 'Installing WSL. Windows must restart once; setup continues after you log in.'
+    & wsl.exe --install --no-distribution
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { throw "wsl --install exited $LASTEXITCODE" }
+    Register-Resume
+    Stop-Transcript | Out-Null
+    exit 3010
+  }
+  # No `wsl --update` here: an update restarts WSL and stops every other distro.
+
   Step 'Selecting the inference runtime'
   $intel = Get-CimInstance Win32_VideoController | Where-Object Name -match 'Intel.*(Arc|Iris|UHD)'
   $nvidia = Get-CimInstance Win32_VideoController | Where-Object Name -match 'NVIDIA'
@@ -137,17 +148,6 @@ try {
   $gpu = Get-CimInstance Win32_VideoController | Where-Object Name -match 'NVIDIA'
   if (-not $gpu) { throw 'No supported Intel or NVIDIA GPU found. Install a current Windows driver.' }
   Write-Host ($gpu.Name -join ', ')
-
-  Step 'Checking WSL'
-  if (-not (Test-WslReady)) {
-    Write-Host 'Installing WSL. Windows must restart once; setup continues after you log in.'
-    & wsl.exe --install --no-distribution
-    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { throw "wsl --install exited $LASTEXITCODE" }
-    Register-Resume
-    Stop-Transcript | Out-Null
-    exit 3010
-  }
-  # No `wsl --update` here: an update restarts WSL and stops every other distro.
 
   $distros = @(& wsl.exe --list --quiet | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
@@ -218,6 +218,8 @@ try {
     try { $ok = (Invoke-WebRequest 'http://127.0.0.1:11400/health' -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch { Start-Sleep 2 }
   }
   if (-not $ok) { throw 'The MCP server runs in WSL but does not answer on 127.0.0.1:11400 from Windows.' }
+
+  & "$AppDir\scripts\install-apps.ps1" -AppDir $AppDir
 
   Write-Host "`naias is ready." -ForegroundColor Green
   Write-Host 'Open AIAS from the Start menu to use the store and workspaces.'

@@ -28,8 +28,17 @@ try {
   if ($recipes.recipes[0].engine -ne 'openvino') { throw 'Native catalog failed' }
   $page = Invoke-WebRequest http://127.0.0.1:11842/ -UseBasicParsing
   if ($page.Content -notmatch '<title>AI App Store</title>') { throw 'Packaged web app is missing' }
+  @{port=11843; domain=''; upstreamPort=11842; state="$testDir\applications"; root="$AppDir\apps"; image=(Get-Content "$AppDir\apps\runtime-image-tag.txt" -Raw).Trim()} | ConvertTo-Json | Set-Content "$testDir\applications.json"
+  $gateway = Start-Process "$AppDir\node\node.exe" -ArgumentList @("`"$AppDir\apps\dist\server.js`"", '--config', "`"$testDir\applications.json`"") -PassThru -RedirectStandardError "$testDir\applications.log"
+  for ($i=0; $i -lt 20; $i++) {
+    try { $apps=Invoke-RestMethod http://127.0.0.1:11843/api/v1/apps -WebSession $session; break } catch { Start-Sleep 1 }
+  }
+  if ($apps.applications.Count -ne 2) { throw 'Packaged application catalog failed' }
+  $launchPage=Invoke-WebRequest http://127.0.0.1:11843/application.html -UseBasicParsing
+  if ($launchPage.StatusCode -ne 200) { throw 'Application launch page missing' }
   Write-Host 'Native Windows control plane and web app passed'
 } finally {
+  if ($gateway -and -not $gateway.HasExited) { Stop-Process -Id $gateway.Id -Force; $gateway.WaitForExit() }
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
   Remove-Item $testDir -Recurse -Force
 }

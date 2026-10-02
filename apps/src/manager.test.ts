@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { AppManager, type ModelState } from "./manager.js";
+import type { Engine } from "./engine.js";
+
+async function until(check: () => boolean) {
+  for (let i = 0; i < 100; i++) {
+    if (check()) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok(check());
+}
+
+function fixture(t: {after: (fn: () => Promise<void>) => void}) {
+  const state = mkdtempSync(join(process.cwd(), ".aias-manager-test-"));
+  let healthy = true; let budget = 65536; let free = 65536;
+  const models: ModelState = {gpu: {backend: "openvino"}, deployments: []};
+  const engine: Engine = {
+    memoryBudget: async () => budget,
+    ensure: async () => {}, prepare: async () => {},
+    start: async (_recipe, secret) => ({port: 12345, secret, active: 0}),
+    stop: async () => {}, uninstall: async () => {}, ready: async () => healthy,
+  };
+  const manager = new AppManager({state, engine, modelState: async () => models, hostMemory: () => ({total: 65536, free})});
+  t.after(async () => { await manager.close(); rmSync(state, {recursive: true, force: true}); });
+  return {state, manager, engine, models, budget: (value: number) => {budget = value;}, free: (value: number) => {free = value;}, healthy: (value: boolean) => {healthy = value;}};
+}
+
+test("concurrent starts reserve resources before installation and retain native model capacity", async t => {
+  const f = fixture(t); f.budget(8192);
+  f.engine.prepare = async (_recipe, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("cancelled")), {once: true}));
+  f.models.deployments.push({alias: "native", ram_mib: 16000, phase: "ready"});
+  await f.manager.restore();
+  const results = await Promise.allSettled([f.manager.start("magicprompt"), f.manager.start("anime-background")]);
+  assert.equal(results[0]!.status, "fulfilled");
+  assert.equal(results[1]!.status, "rejected");
+  assert.equal(f.manager.reservation(), 4096);
+  assert.equal(await f.manager.memoryFits(1024, undefined, [], "model"), true);
+  f.free(4000);
+  assert.equal(await f.manager.memoryFits(1024, undefined, [], "model"), false);
+  await f.manager.stop("magicprompt");
+  assert.equal(f.manager.reservation(), 0);
+  assert.equal(f.manager.running.size, 0);
+  assert.equal(f.models.deployments[0]!.phase, "ready");
+});
+
+test("cancelled preparation cannot later become ready and a retry remains usable", async t => {
+  const f = fixture(t); let preparations = 0;
+  f.engine.prepare = async (_recipe, signal) => {
+    preparations++;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, 500);
+      signal.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("cancelled")); }, {once: true});
+    });
+  };
+  await f.manager.restore(); await f.manager.start("magicprompt");
+  await until(() => preparations === 1);
+  await f.manager.stop("magicprompt");
+  assert.equal(f.manager.entries.get("magicprompt")!.phase, "stopped");
+  assert.equal(f.manager.entries.get("magicprompt")!.installed, false);
+  await f.manager.start("magicprompt");
+  await until(() => f.manager.entries.get("magicprompt")!.phase === "ready");
+  assert.equal(preparations, 2);
+  f.manager.running.get("magicprompt")!.active = 1;
+  await assert.rejects(f.manager.stop("magicprompt"), /正在處理請求/);
+  f.manager.running.get("magicprompt")!.active = 0;
+});
+
+test("health failure keeps a reservation until container cleanup is confirmed", async t => {
+  const f = fixture(t); await f.manager.restore(); await f.manager.start("magicprompt");
+  await until(() => f.manager.entries.get("magicprompt")!.phase === "ready");
+  f.healthy(false);
+  f.engine.stop = async () => {throw new Error("daemon unavailable");};
+  for (let i = 0; i < 3; i++) await f.manager.reconcile();
+  assert.equal(f.manager.entries.get("magicprompt")!.phase, "stopping");
+  assert.equal(f.manager.reservation(), 4096);
+  f.engine.stop = async () => {};
+  await f.manager.stop("magicprompt", true);
+  assert.equal(f.manager.reservation(), 0);
+  assert.equal(f.manager.entries.has("magicprompt"), false);
+});
+
+test("restart removes owned stale containers before accepting starts and preserves desired state", async t => {
+  const f = fixture(t);
+  writeFileSync(join(f.state, "applications.json"), JSON.stringify([{id: "magicprompt", desired: true, installed: true, version: "2", phase: "ready"}]));
+  const restored = new AppManager(f.manager.options);
+  let release!: () => void; let stops = 0;
+  f.engine.stop = async () => { if (++stops === 1) await new Promise<void>(resolve => {release = resolve;}); };
+  const restoring = restored.restore();
+  await assert.rejects(restored.start("anime-background"), /正在恢復應用狀態/);
+  release(); await restoring;
+  await until(() => restored.entries.get("magicprompt")!.phase === "ready");
+  assert.equal(restored.entries.get("magicprompt")!.desired, true);
+  await restored.close();
+  await assert.rejects(restored.start("anime-background"), /重新啟動/);
+});

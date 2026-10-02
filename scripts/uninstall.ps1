@@ -11,7 +11,7 @@ $Distro  = 'aias'
 $DataDir = Join-Path $env:ProgramData 'aias'
 
 # Exact names only: other tools on a machine may use an aias- prefix.
-foreach ($task in 'aias-wsl', 'aias-resume', 'aias-hardware', 'aias-native', 'aias-gateway-repair') {
+foreach ($task in 'aias-wsl', 'aias-resume', 'aias-hardware', 'aias-native', 'aias-gateway-repair','aias-applications','aias-applications-wsl') {
   if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
     Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $task -Confirm:$false
@@ -21,10 +21,12 @@ foreach ($task in 'aias-wsl', 'aias-resume', 'aias-hardware', 'aias-native', 'ai
 
 if (Get-Command wsl.exe -ErrorAction SilentlyContinue) {
   $distros = @(& wsl.exe --list --quiet 2>$null | ForEach-Object { $_.Trim() })
-  if ($distros -contains $Distro) {
-    & wsl.exe --terminate $Distro | Out-Null
-    & wsl.exe --unregister $Distro
-    Write-Host "Removed WSL distro $Distro"
+  foreach ($owned in @($Distro, 'aias-applications')) {
+    if ($distros -contains $owned) {
+      & wsl.exe --terminate $owned | Out-Null
+      & wsl.exe --unregister $owned
+      Write-Host "Removed WSL distro $owned"
+    }
   }
 }
 

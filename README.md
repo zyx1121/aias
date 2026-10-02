@@ -9,17 +9,17 @@
 
 # aias
 
-> A Windows AI model store: choose a model, run it locally, and use it from a workspace or API.
+> A Windows AI app and model store: run models and curated Hugging Face Spaces locally.
 
 `windows` · `go` · `next.js` · `docker` · `hugging-face`
 
 [![CI](https://github.com/zyx1121/aias/actions/workflows/ci.yml/badge.svg)](https://github.com/zyx1121/aias/actions) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](#license)
 
-AIAS turns an NVIDIA or Intel Windows PC into a local model host. Browse Hugging Face models and resolve compatible shared recipes, inspect the resource plan, and open a chat, image, or audio workspace after the model is ready. The same models are available through authenticated HTTP endpoints.
+AIAS turns an NVIDIA or Intel Windows PC into a local model host. Browse Hugging Face models and resolve compatible shared recipes, inspect the resource plan, and open a chat, image, or audio workspace after the model is ready. The same models are available through authenticated HTTP endpoints. Curated Spaces install as separate local applications and open their own web interfaces.
 
 ```json
 GET /health
-{"backend":"go","ok":true,"version":"0.3.0-dev.7"}
+{"backend":"go","ok":true,"version":"0.4.0-dev.1"}
 ```
 
 ## What it does
@@ -27,27 +27,27 @@ GET /health
 - **Install a Windows host** with one MSI. NVIDIA uses resumable WSL provisioning, Docker, and CUDA containers. Intel uses a bundled Windows OpenVINO runtime with direct Arc GPU access. Model runtimes download on demand.
 - **Inspect hardware** including Windows CPU, GPU, NPU candidates, memory, disks, and the memory and disk limits available to the selected runtime.
 - **Browse Hugging Face** by chat, image, or audio category, with search and continuous loading, and install supported recipes. The bundled catalog starts with 32 NVIDIA and 18 Intel recipes, with pinned Hugging Face revisions. A background scanner expands it automatically from Hugging Face in batches of up to 1,500 candidates. Ready models and recipes that fit current resources appear first. The store is one continuous list: prepared models appear first, followed by additional Hub results without duplicates. Choosing an additional Hub model prepares its recipe internally before installation. Hardware capacity stays visible. Shared recipes cover additional chat, Whisper, Stable Diffusion, and SDXL repositories before installation.
+- **Install applications** from the new Applications category. MagicPrompt expands image prompts; Anime Remove Background produces transparent PNGs. Both are reviewed, pinned Space adaptations with their own web interface, lifecycle, and CPU containers. Install opens a progress page and redirects to the app after model loading and warmup.
 - **Share resources** between multiple models. Admission checks GPU, RAM, disk, pending starts and downloads; models serving requests are protected from eviction. Idle models are stopped only after explicit approval of a resource plan.
-- **Use models** through streaming chat, text/image generation, music/sound generation, transcription, standalone diarization, HTTP APIs, and local MCP management.
 
 ## Deploy
 
-Download `aias-0.3.0-dev.7-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.3.0-dev.7). This development build is unsigned. It targets an administrator account on Windows 11 x64 with a supported NVIDIA or Intel GPU, a current Windows driver, and sufficient disk space for the selected recipes. NVIDIA execution additionally requires WSL 2.
+Download `aias-0.4.0-dev.1-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.1). This development build is unsigned. It targets an administrator account on Windows 11 x64 with a supported NVIDIA or Intel GPU, a current Windows driver, and sufficient disk space for the selected recipes. WSL 2 is required for NVIDIA inference and for application containers on both GPU vendors.
 
 Run the MSI. Its launcher requests elevation and inspects hardware, selects the matching inference runtime, and starts the Go service and static Next.js app. If WSL needs a restart, setup registers a continuation task for the installing user. Open **AIAS** from the Start menu to continue setup or open the local login page.
 
-The MSI contains the prebuilt service image, native Go executable, static web app, and Intel inference dependencies; it does not compile Go or Next.js on the target PC. Intel does not need Docker or WSL for inference. Docker engine images and model weights are installed only when a recipe is selected. The local URL is `http://127.0.0.1:11400`.
+The MSI contains the prebuilt service image, native Go executable, static web app, and Intel inference dependencies; it does not compile Go or Next.js on the target PC. Intel does not need Docker or WSL for inference. Docker engine images and model weights are installed only when a recipe is selected. The store URL is `http://127.0.0.1:11402`; the underlying Go model service remains on port 11400. The MSI also includes a signed Node.js runtime and a tested CPU application image. Intel applications use a dedicated `aias-applications` WSL distro; Intel model inference stays native.
 
 For unattended installation, install the files and then provision under the Windows account that owns the WSL distro:
 
 ```powershell
-msiexec /i aias-0.3.0-dev.7-x64.msi /qn /norestart
+msiexec /i aias-0.4.0-dev.1-x64.msi /qn /norestart
 & "$env:ProgramFiles\AIAS Store\scripts\install.ps1"
 ```
 
 Do not run WSL provisioning as `SYSTEM`; WSL distributions belong to a Windows user. Removing the MSI retains model data. Stop `aias-native` before uninstalling an Intel installation; use the included cleanup script to remove its scheduled tasks and model data completely. To remove the runtime and all models deliberately, run `scripts/uninstall.ps1` as the owning administrator before removing the MSI. The legacy v0.1 uninstaller also deletes the shared distro and must not be used as an upgrade step.
 
-Public access requires a TLS gateway and an explicit node domain. See [network setup](docs/network.md). Model workers publish no public ports; the gateway forwards to the authenticated Go service.
+Public access requires a TLS gateway and an explicit node domain. See [network setup](docs/network.md). Worker ports remain loopback-only. The public gateway forwards to the application gateway, which preserves the authenticated Go model routes and serves isolated application hosts.
 
 ## Use
 
@@ -84,7 +84,7 @@ For NVIDIA, set node configuration in `/opt/aias/.env` inside WSL. For Intel, se
 | Setting | Purpose | Default |
 |---|---|---|
 | `AIAS_PUBLIC_DOMAIN` | Allowed node hostname and single-label model subdomains | Local access only |
-| `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.3.0-dev.7` |
+| `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.4.0-dev.1` |
 | `AIAS_STATE` | Service state, account hash, session signing secret and inference key | `/state` |
 | `AIAS_HARDWARE_FILE` | Windows inventory, refreshed by `aias-hardware` | `/host/hardware.json` |
 | `AIAS_AUDIO_WORK` | Shared bounded audio decoding workspace | `/work` |
@@ -92,6 +92,18 @@ For NVIDIA, set node configuration in `/opt/aias/.env` inside WSL. For Intel, se
 | `AIAS_ADMIN_USERNAME` / `AIAS_ADMIN_PASSWORD` | Initial account, read only when `account.json` does not exist | `user` / `user` |
 
 The scheduler reserves 1,024 MiB for the desktop and 512 MiB as a safety margin. Recipe estimates include runtime memory and bounded context. Disk estimates conservatively include fresh engine downloads, unpacking and weights; shared caches can reduce actual usage. Disk admission uses the smaller of WSL free space and the Windows volume containing its VHDX. Intel Arc shares system RAM, so its admission budget reserves 4 GiB for Windows and counts models once against available RAM. OpenVINO GPU execution is enabled; CPU and NPU inference are not enabled by device detection alone.
+
+## Applications
+
+The Applications category contains reviewed local adaptations of popular Hugging Face Spaces. MagicPrompt and Anime Remove Background use pinned source and model revisions, frozen dependencies, bounded inputs, and CPU execution on both supported PCs. Hugging Face likes order applications; model download counts remain a separate ranking signal.
+
+Install or Start opens a separate progress tab. Once the service is ready, that tab opens the application's own web interface. Ready cards and completion banners can reopen it. Stop retains the model cache; Remove deletes the app's own cache and temporary outputs after confirmation. The model workspace is unchanged.
+
+Application URLs use `https://app-magicprompt.nvidia.aias.zyx.tw/` or the corresponding Intel node. Management uses the existing store login. An app receives an isolated session through a short-lived, single-use launch ticket; it never receives the store cookie or inference key. Local access uses a separate loopback app port. Model URLs and their OpenAI-compatible interfaces keep their existing names.
+
+Each app uses at most four CPU cores and 4 GiB of memory, in its own unprivileged container and data volume. Both Windows and Docker VM memory budgets are checked, including current model reservations. Applications cannot evict models. The first install loads the bundled immutable image and downloads model weights; cached starts need no dependency installation. Windows Application Control blocked a native Gradio dependency during validation, so applications use the same Linux image on both platforms without altering Windows protection settings.
+
+See [application architecture and validation](apps/README.md) and [source licenses](apps/NOTICE.md). These first packages use HTTP and SSE. Arbitrary Spaces, cloud-only ZeroGPU dependencies, external API keys, and WebSocket applications are not automatically supported.
 
 ## Automatic catalog checks
 
@@ -120,9 +132,11 @@ This writes recipes, durable progress, per-repository results, and an operator-f
 
 ```mermaid
 flowchart LR
-    Browser[Next.js store and workspaces] --> Go[Go API and scheduler]
+    Browser[Next.js store and workspaces] --> Apps[TypeScript application gateway]
     Client[OpenAI-compatible client] --> Gateway[TLS gateway]
-    Gateway --> Go
+    Gateway --> Apps
+    Apps --> Go[Go model API and scheduler]
+    Apps --> Spaces[CPU Space containers]
     Go --> Hub[Hugging Face recipe downloads]
     Go --> Docker[Docker inside WSL]
     Docker --> LLM[Ollama and vLLM]
@@ -130,7 +144,7 @@ flowchart LR
     Go --> Intel[Native OpenVINO workers on Intel Arc]
 ```
 
-Go owns authentication, durable aliases, resource reservations, install jobs, MCP, and inference routing. Next.js exports static assets served by Go. Python is confined to inference workers and the bounded model download tools supplied by those runtimes.
+Go owns model authentication, durable aliases, resource reservations, install jobs, MCP, and inference routing. A TypeScript gateway manages applications, checks their resources against the Go model inventory, and routes their isolated web services. Next.js exports static assets served by Go. Python is confined to inference workers and the bounded model download tools supplied by those runtimes.
 
 The inference key and private session signing secret are generated locally. The administrator password is stored as a salted PBKDF2-SHA256 hash with 600,000 iterations. Browser sessions use signed, HttpOnly, host-only cookies. The former management key is no longer accepted for login or as a Bearer credential; a separate private signing secret invalidates the former key-based sessions on upgrade. Uploaded audio is decoded in a separate container with no network, no GPU, a read-only filesystem, dropped capabilities, and bounded memory, output size, and execution time. Arbitrary Hub repository code is never used as deployment configuration.
 
@@ -141,7 +155,7 @@ Source editing and git may run locally. On Loki's environment, dependency instal
 ```sh
 cd server && go test -race ./... && go vet ./...
 cd ../web && npm ci && npm run typecheck && npm test && npm run lint && npm run build
-cd .. && docker build -f server/Dockerfile -t aias-server:0.3.0-dev.7 .
+cd .. && docker build -f server/Dockerfile -t aias-server:0.4.0-dev.1 .
 ```
 
 Cross-compile `launcher/` for Windows with `GOOS=windows GOARCH=amd64`. Package the tested Docker image as `server-image.tar.gz` with `server-image.sha256`, place it and the launcher, scripts, WSL config and worker sources in `installer/payload/`, then run `installer/build.ps1` on Windows with WiX 6.0.2. CI builds and exercises the service image and verifies silent MSI installation and removal without provisioning its runner.
