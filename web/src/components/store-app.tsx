@@ -39,15 +39,25 @@ export function StoreApp() {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [preferredModel, setPreferredModel] = useState("");
   const refreshing = useRef(false);
+  const catalogCache = useRef<{at: number; recipes: Recipe[]}>({at: 0, recipes: []});
+  const legacyPlans = useRef<{at: number; signature: string; values: Record<string, string>}>({at: 0, signature: "", values: {}});
 
   const refresh = useCallback(async () => {
     if (refreshing.current) return;
     refreshing.current = true;
     try {
       const next = await api<Status>("status");
-      if (!next.availability) {
+      if (Date.now() - catalogCache.current.at > 30000 || (next.catalog_size !== undefined && next.catalog_size !== catalogCache.current.recipes.length)) {
         const catalog = await api<{ recipes: Recipe[] }>("recipes");
-        next.availability = await legacyAvailability(next, catalog.recipes, id => post<Plan>("plan", { recipe_id: id }));
+        catalogCache.current = {at: Date.now(), recipes: catalog.recipes};
+        setRecipes(catalog.recipes);
+      }
+      if (!next.availability) {
+        const signature = JSON.stringify([next.deployments, next.jobs, next.gpu_error, catalogCache.current.recipes.length]);
+        if (signature !== legacyPlans.current.signature || Date.now() - legacyPlans.current.at > 30000) {
+          legacyPlans.current = {at: Date.now(), signature, values: await legacyAvailability(next, catalogCache.current.recipes, id => post<Plan>("plan", { recipe_id: id }))};
+        }
+        next.availability = legacyPlans.current.values;
       }
       setStatus(next); setConnected(true);
     } catch (e) { setConnected(false); setError(errorMessage(e)); }
@@ -70,11 +80,9 @@ export function StoreApp() {
 
   useEffect(() => {
     if (!authenticated) return;
-    let live = true;
-    void api<{ recipes: Recipe[] }>("recipes").then(data => { if (live) setRecipes(data.recipes); }).catch(e => setError(errorMessage(e)));
     const timer = window.setInterval(() => void refresh(), 3000);
     const initial = window.setTimeout(() => void refresh(), 0);
-    return () => { live = false; window.clearInterval(timer); window.clearTimeout(initial); };
+    return () => { window.clearInterval(timer); window.clearTimeout(initial); };
   }, [authenticated, refresh]);
 
   async function action(work: () => Promise<unknown>, update = true) {

@@ -44,3 +44,11 @@ test("known HF recipes rise across loaded pages without losing or duplicating re
   assert.equal(new Set(sorted.map(m => m.id)).size, models.length);
   assert.equal(models[0].id, "unsupported");
 });
+
+
+test("batch failures stay available in full browsing and leave the candidate view", () => {
+  const models = [{id:"publisher/passed", check:{state:"compatible"}}, {id:"publisher/failed",pipeline_tag:"text-generation",check:{state:"unsupported"}}, {id:"publisher/retry",check:{state:"retry"}}, {id:"new"}];
+  assert.deepEqual(hubCandidates(models,[recipe("passed")]).map(m=>m.id),["publisher/passed","publisher/retry","new"]);
+  assert.equal(orderHubModels(models,[recipe("passed")],{deployments:[],availability:{passed:"fits"}}).at(-1).id,"publisher/failed");
+  assert.equal(hubCandidates(models,[recipe("failed")]).length,4);
+});

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-var version = "0.3.0-dev.3"
+var version = "0.3.0-dev.4"
 var revision = "development"
 
 func env(key, fallback string) string {
@@ -25,6 +25,15 @@ func env(key, fallback string) string {
 func nativeBackend() bool { return runtime.GOOS == "windows" }
 
 func main() {
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+	if os.Getenv("AIAS_SCAN_ONLY") == "1" {
+		if err := scanOffline(ctx); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
 	if err := platformConfig(); err != nil {
 		log.Fatal(err)
 	}
@@ -51,8 +60,31 @@ func main() {
 	}
 	app := &App{manager: manager, auth: auth, webDir: env("AIAS_WEB", "/web"), outDir: env("AIAS_OUT", "/out"), inventoryPath: env("AIAS_HARDWARE_FILE", "/host/hardware.json"), client: &http.Client{Timeout: 20 * time.Second}}
 	manager.resources = func() Resources { return resourcesFromInventory(hardwareInventory(app.inventoryPath, state, GPU{})) }
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer cancel()
+	batchApp := &App{manager: manager, client: &http.Client{Timeout: 30 * time.Second, Transport: &scanTransport{base: http.DefaultTransport}}}
+	app.scanner, err = newCatalogScanner(ctx, batchApp, nativeBackend())
+	if err != nil {
+		log.Printf("catalog scan is unavailable: %v", err)
+	}
+	go func() {
+		if app.scanner == nil {
+			return
+		}
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			summary := app.scanner.summary()
+			if os.Getenv("AIAS_CATALOG_SCAN") != "off" && (summary.State == "idle" || summary.State == "running" || (summary.State == "completed" && time.Since(summary.Updated) > 24*time.Hour)) {
+				if err := app.scanner.start(1500); err != nil {
+					log.Printf("catalog scan: %v", err)
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 	go app.background(ctx)
 	server := &http.Server{Addr: env("AIAS_LISTEN", "0.0.0.0:11400"), Handler: app, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 	go func() {

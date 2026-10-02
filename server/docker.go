@@ -160,6 +160,9 @@ func (d *DockerDriver) Install(ctx context.Context, r Recipe, progress func(stri
 		params["allow_patterns"] = []string{"*.nemo"}
 	} else if r.Engine == "audio" {
 		params["allow_patterns"] = []string{"state_dict.bin", "compression_state_dict.bin"}
+	} else if r.Maturity == "compatible" {
+		params["allow_patterns"] = []string{"*.json", "*.safetensors", "*.model", "*.txt", "*.jinja", "*.tiktoken"}
+		params["ignore_patterns"] = []string{"*/*"}
 	} else {
 		params["ignore_patterns"] = []string{"*.pth", "*.bin", "original/*", "*.gguf"}
 	}

@@ -10,7 +10,7 @@ import (
 
 func fixtureModel() (hubDetails, modelConfig) {
 	var meta hubDetails
-	json.Unmarshal([]byte(`{"id":"example/Qwen-small","sha":"1111111111111111111111111111111111111111","safetensors":{"total":600000000},"siblings":[{"rfilename":"model.safetensors","size":1200000000}],"cardData":{"license":"apache-2.0"}}`), &meta)
+	json.Unmarshal([]byte(`{"id":"example/Qwen-small","sha":"1111111111111111111111111111111111111111","safetensors":{"total":600000000},"siblings":[{"rfilename":"model.safetensors","size":1200000000},{"rfilename":"tokenizer.json","size":100},{"rfilename":"tokenizer_config.json","size":100}],"cardData":{"license":"apache-2.0"}}`), &meta)
 	return meta, modelConfig{Architectures: []string{"Qwen3ForCausalLM"}, Context: 32768}
 }
 func TestSharedRecipeCompatibilityAndResourceBounds(t *testing.T) {
@@ -23,6 +23,10 @@ func TestSharedRecipeCompatibilityAndResourceBounds(t *testing.T) {
 		name   string
 		change func(*hubDetails, *modelConfig)
 	}{
+		{"mlx-library", func(m *hubDetails, c *modelConfig) { m.Library = "mlx" }},
+		{"mlx-quantization", func(m *hubDetails, c *modelConfig) { c.AlternativeQuantization = map[string]any{"bits": 4} }},
+		{"embeddings-with-causal-architecture", func(m *hubDetails, c *modelConfig) { m.Pipeline = "feature-extraction" }},
+		{"reranker-with-causal-architecture", func(m *hubDetails, c *modelConfig) { m.Pipeline = "text-ranking" }},
 		{"gated", func(m *hubDetails, c *modelConfig) { m.Gated = "auto" }},
 		{"remote-code", func(m *hubDetails, c *modelConfig) { c.AutoMap = map[string]any{"AutoModel": "code.Model"} }},
 		{"quantized", func(m *hubDetails, c *modelConfig) { c.Quantization = map[string]any{"quant_method": "awq"} }},
@@ -57,6 +61,11 @@ func TestResolvePinsRevisionAndPersistsAlias(t *testing.T) {
 				t.Fatal(r.URL)
 			}
 			value = meta
+		} else if calls == 3 {
+			if r.URL.Path != "/"+meta.ID+"/resolve/"+meta.SHA+"/tokenizer_config.json" {
+				t.Fatal("tokenizer revision not pinned", r.URL)
+			}
+			value = map[string]string{"chat_template": "{% for m in messages %}{{m.content}}{% endfor %}"}
 		} else {
 			if r.URL.Path != "/"+meta.ID+"/resolve/"+meta.SHA+"/config.json" {
 				t.Fatal("revision not pinned", r.URL)
@@ -86,7 +95,7 @@ func TestResolvePinsRevisionAndPersistsAlias(t *testing.T) {
 	}
 	// An existing recipe does not silently move to a newer upstream revision.
 	request(a, "POST", "/api/v1/hub/resolve", "localhost", "session", `{"repo_id":"example/Qwen-small"}`)
-	if calls != 2 {
+	if calls != 3 {
 		t.Fatal("pinned recipe was fetched again")
 	}
 	if w = request(a, "POST", "/api/v1/hub/resolve", "localhost", "session", `{"repo_id":"../private"}`); w.Code != 400 {

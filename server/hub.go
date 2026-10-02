@@ -99,7 +99,11 @@ func (a *App) hub(w http.ResponseWriter, r *http.Request) {
 				ids = append(ids, recipe.ID)
 			}
 		}
-		models = append(models, map[string]any{"id": id, "pipeline_tag": row["pipeline_tag"], "downloads": row["downloads"], "likes": row["likes"], "gated": row["gated"], "recipe_ids": ids, "source_url": "https://huggingface.co/" + id})
+		var check *ScanResult
+		if a.scanner != nil {
+			check = a.scanner.result(id)
+		}
+		models = append(models, map[string]any{"check": check, "id": id, "pipeline_tag": row["pipeline_tag"], "downloads": row["downloads"], "likes": row["likes"], "gated": row["gated"], "recipe_ids": ids, "source_url": "https://huggingface.co/" + id})
 	}
 	jsonReply(w, 200, map[string]any{"models": models, "next_cursor": next})
 }

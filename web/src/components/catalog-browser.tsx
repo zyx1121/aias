@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Download, LoaderCircle, Play, Search, X } from "lucide-react";
+import { CatalogScan } from "@/components/catalog-scan";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +24,16 @@ export function CatalogBrowser({ recipes, status, busy, active, onPreview, onUse
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState("runtime");
+  const [visibleCount, setVisibleCount] = useState(24);
+  const recipeSentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!active || !recipeSentinel.current || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setVisibleCount(count => count + 24);
+    }, { rootMargin: "160px" });
+    observer.observe(recipeSentinel.current);
+    return () => observer.disconnect();
+  }, [active, visibleCount, recipes.length, category, query]);
   const selected = categories.find(c => c.id === category)!;
   const available = orderRecipes(recipes.filter(recipe =>
     (category === "all" || selected.capabilities.some(cap => recipe.capabilities.includes(cap))) &&
@@ -31,29 +42,31 @@ export function CatalogBrowser({ recipes, status, busy, active, onPreview, onUse
 
   return <section className="space-y-8" aria-label="模型商店">
     <div className="space-y-4">
-      <form className="flex gap-2" role="search" onSubmit={event => { event.preventDefault(); setQuery(draft.trim()); }}>
+      <form className="flex gap-2" role="search" onSubmit={event => { event.preventDefault(); setQuery(draft.trim()); setVisibleCount(24); }}>
         <Input aria-label="搜尋 Hugging Face 模型" placeholder="搜尋 Hugging Face 模型" maxLength={status?.gpu?.backend === "openvino" ? 151 : 160} value={draft} onChange={event => setDraft(event.target.value)} />
         <Button type="submit" variant="outline" aria-label="搜尋"><Search /></Button>
-        {(query || draft) && <Button type="button" variant="ghost" aria-label="清除搜尋" onClick={() => { setDraft(""); setQuery(""); }}><X /></Button>}
+        {(query || draft) && <Button type="button" variant="ghost" aria-label="清除搜尋" onClick={() => { setDraft(""); setQuery(""); setVisibleCount(24); }}><X /></Button>}
       </form>
       <div role="group" aria-label="模型分類" className="flex flex-wrap gap-2">
-        {categories.map(item => <Button key={item.id} variant={category === item.id ? "secondary" : "ghost"} aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{item.label}</Button>)}
+        {categories.map(item => <Button key={item.id} variant={category === item.id ? "secondary" : "ghost"} aria-pressed={category === item.id} onClick={() => { setCategory(item.id); setVisibleCount(24); }}>{item.label}</Button>)}
       </div>
       <div role="group" aria-label="Hugging Face 範圍" className="flex flex-wrap gap-2">
         <Button size="sm" variant={scope === "runtime" ? "secondary" : "ghost"} aria-pressed={scope === "runtime"} onClick={() => setScope("runtime")}>可檢查配方</Button>
         <Button size="sm" variant={scope === "all" ? "secondary" : "ghost"} aria-pressed={scope === "all"} onClick={() => setScope("all")}>全部 Hugging Face</Button>
       </div>
     </div>
+    <CatalogScan active={active} status={status} />
     {available.length > 0 && <section className="space-y-4" aria-label="可安裝模型">
       <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-sm font-medium">安裝配方 · {available.length}</h2><span className="text-xs text-muted-foreground">已啟動與資源足夠的模型優先</span></div>
-      <div className="grid gap-4 md:grid-cols-2">{available.map(recipe => {
+      <div className="grid gap-4 md:grid-cols-2">{available.slice(0, visibleCount).map(recipe => {
         const deployment = status?.deployments.find(d => d.recipe_id === recipe.id);
         return <Card key={recipe.id}><CardContent className="flex h-full flex-col gap-4 pt-5">
-          <div className="flex items-start justify-between gap-4"><div><h3 className="text-sm font-medium">{recipe.title}</h3><a className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" href={`https://huggingface.co/${recipe.hf_repo}`} target="_blank" rel="noreferrer">{recipe.hf_repo.split('/')[0]}<ArrowUpRight className="size-3" /></a></div><div className="flex shrink-0 flex-col items-end gap-1">{deployment && <Badge variant="outline">{phaseLabels[deployment.phase]}</Badge>}<Badge variant="outline">{recipe.maturity === "verified" ? "已驗證" : "實驗性"}</Badge></div></div>
+          <div className="flex items-start justify-between gap-4"><div className="min-w-0"><h3 className="break-words text-sm font-medium">{recipe.title}</h3><a className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" href={`https://huggingface.co/${recipe.hf_repo}`} target="_blank" rel="noreferrer">{recipe.hf_repo.split('/')[0]}<ArrowUpRight className="size-3" /></a></div><div className="flex shrink-0 flex-col items-end gap-1">{deployment && <Badge variant="outline">{phaseLabels[deployment.phase]}</Badge>}<Badge variant="outline">{recipe.maturity === "verified" ? "實機已驗證" : recipe.maturity === "compatible" ? "配方已檢查" : "實驗性"}</Badge></div></div>
           <div className="flex flex-wrap gap-2">{recipe.capabilities.map(cap => <Badge variant="secondary" key={cap}>{capabilityLabels[cap] || cap}</Badge>)}{!deployment?.ready && status?.availability?.[recipe.id] && <Badge variant="outline">{availabilityLabels[status.availability[recipe.id]]}</Badge>}</div>
           <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t pt-4"><span className="text-xs text-muted-foreground">預估 {recipe.engine === "openvino" ? "記憶體" : "VRAM"} {mib(recipe.engine === "openvino" ? recipe.ram_mib : recipe.vram_mib)}</span><Button size="sm" variant={deployment?.ready ? "outline" : "default"} disabled={busy || (!!deployment && ["installing", "starting", "stopping"].includes(deployment.phase))} onClick={() => deployment?.ready ? onUse(recipe.id) : onPreview(recipe)}>{deployment?.ready ? <><Play />使用</> : deployment?.installed ? <><Play />啟動</> : <><Download />安裝</>}</Button></div>
         </CardContent></Card>;
       })}</div>
+      {visibleCount < available.length && <div ref={recipeSentinel} className="flex justify-center py-4"><Button variant="ghost" onClick={() => setVisibleCount(count => count + 24)}>更多安裝配方（{Math.min(visibleCount, available.length)} / {available.length}）</Button></div>}
     </section>}
     <HubResults key={`${category}:${query}:${scope}:${status?.gpu?.backend}`} category={category} query={query} scope={scope} recipes={recipes} status={status} active={active} onPreview={onPreview} />
   </section>;
@@ -136,8 +149,8 @@ function HubResults({ category, query, scope, recipes, status, active, onPreview
     <div className="grid gap-4 md:grid-cols-2">{orderHubModels(visibleModels, allRecipes, status).map(model => { const knownRecipe = allRecipes.find(r => r.hf_repo === model.id); const compatibility = hubCompatibility(model, intel); return <Card key={model.id} data-hub-model={model.id}><CardContent className="flex h-full flex-col gap-4 pt-5">
       <a href={model.source_url} target="_blank" rel="noreferrer" className="flex min-w-0 items-start justify-between gap-3 text-sm font-medium"><span className="break-all">{model.id}</span><ArrowUpRight className="size-4 shrink-0" /></a>
       <div className="flex flex-wrap gap-2">{model.pipeline_tag && <Badge variant="secondary" className="max-w-full whitespace-normal break-all">{capabilityLabels[model.pipeline_tag] || model.pipeline_tag}</Badge>}{model.gated && <Badge variant="outline">需接受授權</Badge>}</div>
-      {!knownRecipe && <p className="text-xs text-muted-foreground">{compatibilityErrors[model.id] ? "檢查未通過" : compatibility.label}</p>}
-      {compatibilityErrors[model.id] && <p role="alert" className="break-words text-xs text-muted-foreground">{compatibilityErrors[model.id]}</p>}
+      {!knownRecipe && <p className="text-xs text-muted-foreground">{compatibilityErrors[model.id] ? "檢查未通過" : model.check?.state === "unsupported" ? "批次檢查未通過" : model.check?.state === "retry" ? "暫時無法檢查，待重試" : compatibility.label}</p>}
+      {(compatibilityErrors[model.id] || model.check?.reason) && <p role="alert" className="break-words text-xs text-muted-foreground">{compatibilityErrors[model.id] || model.check?.reason}</p>}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{new Intl.NumberFormat("zh-TW", { notation: "compact" }).format(model.downloads || 0)} 次下載</span>{knownRecipe ? <Button size="sm" onClick={() => onPreview(knownRecipe)}>查看安裝計畫</Button> : compatibility.checkable && <Button size="sm" variant="outline" disabled={!!resolving} onClick={() => void resolve(model)}>{resolving === model.id ? <><LoaderCircle className="motion-safe:animate-spin" />檢查中</> : compatibilityErrors[model.id] ? "重新檢查" : "檢查安裝計畫"}</Button>}</div>
     </CardContent></Card>; })}</div>
     <div ref={sentinel} className="flex min-h-20 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground" aria-live="polite">

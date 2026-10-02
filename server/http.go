@@ -19,6 +19,7 @@ import (
 )
 
 type App struct {
+	scanner       *CatalogScanner
 	manager       *Manager
 	auth          *Auth
 	webDir        string
@@ -141,6 +142,8 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		jsonReply(w, 200, data)
 	case path == "hardware" && r.Method == "GET":
 		jsonReply(w, 200, a.hardware())
+	case path == "hub/scan":
+		a.scanAPI(w, r)
 	case path == "hub/resolve" && r.Method == "POST":
 		a.resolveHub(w, r)
 	case path == "recipes" && r.Method == "GET":

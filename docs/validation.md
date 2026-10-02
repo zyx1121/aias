@@ -111,3 +111,14 @@ The default Hub view filters for shared-recipe candidates for the active runtime
 Intel's older working backend receives the static UI update. Its candidate search uses an OpenVINO publisher query and filters the results locally, preserving compatibility with the existing API. This does not add CUDA image or quantization support to Intel or bypass Windows Application Control.
 
 Tests use pinned real Hub metadata for both quantization formats and image families. They cover packed-byte accounting, invalid quantization layouts, missing image components, custom pipeline rejection, Intel backend isolation, immutable model-index resolution, recipe persistence, generation limits, candidate filtering, and full-browsing pagination. Go race/vet and Next.js typecheck, eight web tests, lint and static export pass on sandbox.
+
+
+## 0.3.0-dev.4 automated catalog scans
+
+The catalog scanner runs the same resolver as an interactive model check. Regression tests exercise 300 unique compatible repositories across overlapping cursor pages, a partial batch followed by a reloaded checkpoint, cache reuse without duplicate metadata requests, cancellation with the pending model retained, authenticated scan controls, transient-error retry, and foreign continuation rejection. They verify that metadata scans create no model deployments or install jobs.
+
+Artifact tests reject MLX quantization stored under `quantization`, embedding/reranking tasks that use causal-LM architectures, missing chat templates, remote tokenizer code, and missing safetensors shards. Live discovery exposed misleading `text-generation` tags on MLX and embedding repositories; previously accepted development results were invalidated and checked again after correcting the resolver. Such results were never deployed as the expanded production catalog.
+
+Browser tests retain rejected results in full Hub browsing while omitting them from candidates, preserving recipes already resolved successfully. The UI distinguishes metadata compatibility from actual inference validation and renders recipe cards in increments of 24. Older control-plane resource plans are cached for up to 30 seconds and invalidated by deployment changes to avoid repeatedly requesting hundreds of plans during polling.
+
+Safari exercised the real preview's resume and pause controls, confirmed that progress survives a reload, and loaded additional recipe cards beyond the initial 24. The catalog and scan summary were visually checked at 320 x 844 in light and dark themes without visible horizontal overflow. Sandbox Go race/vet, Windows cross-compilation, Next.js typecheck, nine web tests, lint, and production export passed. A shutdown regression distinguishes service restart from an explicit user pause so only the former resumes automatically.
