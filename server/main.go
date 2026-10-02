@@ -25,6 +25,9 @@ func env(key, fallback string) string {
 func nativeBackend() bool { return runtime.GOOS == "windows" }
 
 func main() {
+	if err := platformConfig(); err != nil {
+		log.Fatal(err)
+	}
 	state := env("AIAS_STATE", "/state")
 	auth, err := NewAuth(state, os.Getenv("AIAS_PUBLIC_DOMAIN"))
 	if err != nil {

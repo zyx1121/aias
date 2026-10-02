@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 $testDir = Join-Path $env:TEMP ('aias-native-test-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $testDir | Out-Null
 try {
+  & "$AppDir\runtime\python.exe" -c "import openvino_genai, fastapi, uvicorn; print('Installed inference dependencies ready')"
+  if ($LASTEXITCODE -ne 0) { throw 'Installed OpenVINO dependencies are incomplete' }
   @{ device = 'GPU'; name = 'CI inventory fixture' } | ConvertTo-Json | Set-Content "$testDir\openvino.json"
   $env:AIAS_STATE = "$testDir\state"
   $env:AIAS_OUT = "$testDir\out"

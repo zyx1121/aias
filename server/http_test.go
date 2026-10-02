@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -149,6 +151,25 @@ func TestGenerationRejectsInvalidInputBeforeAdmission(t *testing.T) {
 		w := request(a, "POST", tc.path, "localhost", a.auth.Inference, tc.body)
 		if w.Code != 400 {
 			t.Errorf("invalid generation reached admission: %d %s", w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestStaticExportPaths(t *testing.T) {
+	a := testApp(t)
+	if err := os.WriteFile(filepath.Join(a.webDir, "index.html"), []byte("AIAS export"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/index.html"} {
+		w := request(a, "GET", path, "localhost", "", "")
+		// ServeFile redirects an explicit index.html, while / serves the export.
+		if path == "/" && (w.Code != 200 || !strings.Contains(w.Body.String(), "AIAS export")) {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	for _, path := range []string{"/C:/Windows/win.ini", "/%5c..%5cprivate.txt"} {
+		if w := request(a, "GET", path, "localhost", "", ""); w.Code != 404 {
+			t.Fatal("unsafe Windows path", w.Code)
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -455,8 +456,12 @@ func (a *App) static(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 405, errors.New("method not allowed"))
 		return
 	}
-	clean := filepath.Clean("/" + r.URL.Path)
-	p := filepath.Join(a.webDir, clean)
+	if strings.ContainsAny(r.URL.Path, `\:`) {
+		apiError(w, 404, errors.New("page not found"))
+		return
+	}
+	clean := path.Clean("/" + r.URL.Path)
+	p := filepath.Join(a.webDir, filepath.FromSlash(strings.TrimPrefix(clean, "/")))
 	if clean == "/" {
 		p = filepath.Join(a.webDir, "index.html")
 	}

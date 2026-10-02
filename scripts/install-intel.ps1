@@ -22,7 +22,14 @@ if (Get-ScheduledTask -TaskName 'aias-native' -ErrorAction SilentlyContinue) {
   Stop-ScheduledTask -TaskName 'aias-native'
   Start-Sleep -Seconds 2
 }
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$AppDir\scripts\native-start.ps1`" -AppDir `"$AppDir`""
+$config = @{
+  AIAS_STATE = "$data\state"; AIAS_OUT = "$data\out"; AIAS_WEB = "$AppDir\web"
+  AIAS_LISTEN = '127.0.0.1:11400'; AIAS_HARDWARE_FILE = "$data\hardware.json"
+  AIAS_OPENVINO_PROBE = "$data\openvino.json"; AIAS_OPENVINO_WORKER = "$AppDir\openvino\worker.py"
+  AIAS_PYTHON = $python; AIAS_NODE_FILE = "$data\node.json"; AIAS_LOG_FILE = "$data\server.log"
+} | ConvertTo-Json
+[IO.File]::WriteAllText("$data\service.json", $config, [Text.UTF8Encoding]::new($false))
+$action = New-ScheduledTaskAction -Execute "$AppDir\aias-server.exe" -Argument "-config `"$data\service.json`""
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0 -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 Register-ScheduledTask -TaskName 'aias-native' -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $principal -Settings $settings -Force | Out-Null

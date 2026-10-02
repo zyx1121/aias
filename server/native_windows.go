@@ -22,12 +22,12 @@ type nativeProcess struct {
 	cmd     *exec.Cmd
 	done    chan struct{}
 	runtime Runtime
+	job     syscall.Handle
 }
 type NativeDriver struct {
 	mu                                  sync.Mutex
 	state, python, worker, device, name string
 	processes                           map[string]*nativeProcess
-	job                                 syscall.Handle
 }
 
 func newNativeDriver(state string) (Driver, error) {
@@ -49,12 +49,23 @@ func newNativeDriver(state string) (Driver, error) {
 	if d.python == "" || d.worker == "" {
 		return nil, errors.New("OpenVINO paths are missing")
 	}
-	// Windows closes this handle on service exit, killing only our workers.
+	return d, nil
+}
+
+// Suspend before assignment so descendants cannot escape the owned job.
+func attachNative(cmd *exec.Cmd) (syscall.Handle, error) {
+	fail := func(err error) (syscall.Handle, error) { cmd.Process.Kill(); cmd.Wait(); return 0, err }
 	handle, _, err := kernel32.NewProc("CreateJobObjectW").Call(0, 0)
 	if handle == 0 {
-		return nil, err
+		return fail(err)
 	}
-	d.job = syscall.Handle(handle)
+	job := syscall.Handle(handle)
+	attached := false
+	defer func() {
+		if !attached {
+			syscall.CloseHandle(job)
+		}
+	}()
 	var limits struct {
 		PerProcess, PerJob                             int64
 		Flags                                          uint32
@@ -65,35 +76,54 @@ func newNativeDriver(state string) (Driver, error) {
 		IO                                             [6]uint64
 		ProcessMemory, JobMemory, PeakProcess, PeakJob uintptr
 	}
-	limits.Flags = 0x2000 // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	limits.Flags = 0x2000
 	ok, _, err := kernel32.NewProc("SetInformationJobObject").Call(handle, 9, uintptr(unsafe.Pointer(&limits)), unsafe.Sizeof(limits))
 	if ok == 0 {
-		syscall.CloseHandle(d.job)
-		return nil, err
+		return fail(err)
 	}
-	return d, nil
-}
-
-func (d *NativeDriver) attach(cmd *exec.Cmd) error {
 	process, err := syscall.OpenProcess(0x0100|0x0001, false, uint32(cmd.Process.Pid))
 	if err != nil {
-		cmd.Process.Kill()
-		cmd.Wait()
-		return err
+		return fail(err)
 	}
 	defer syscall.CloseHandle(process)
-	ok, _, err := kernel32.NewProc("AssignProcessToJobObject").Call(uintptr(d.job), uintptr(process))
+	ok, _, err = kernel32.NewProc("AssignProcessToJobObject").Call(handle, uintptr(process))
 	if ok == 0 {
-		cmd.Process.Kill()
-		cmd.Wait()
-		return err
+		return fail(err)
 	}
-	return nil
+	snapshot, _, err := kernel32.NewProc("CreateToolhelp32Snapshot").Call(4, 0)
+	if snapshot == ^uintptr(0) {
+		return fail(err)
+	}
+	defer syscall.CloseHandle(syscall.Handle(snapshot))
+	var thread struct {
+		Size, Usage, ID, Owner uint32
+		Base, Delta            int32
+		Flags                  uint32
+	}
+	thread.Size = uint32(unsafe.Sizeof(thread))
+	ok, _, _ = kernel32.NewProc("Thread32First").Call(snapshot, uintptr(unsafe.Pointer(&thread)))
+	for ok != 0 {
+		if thread.Owner == uint32(cmd.Process.Pid) {
+			th, _, err := kernel32.NewProc("OpenThread").Call(2, 0, uintptr(thread.ID))
+			if th == 0 {
+				return fail(err)
+			}
+			resumed, _, err := kernel32.NewProc("ResumeThread").Call(th)
+			syscall.CloseHandle(syscall.Handle(th))
+			if uint32(resumed) == ^uint32(0) {
+				return fail(err)
+			}
+			attached = true
+			return job, nil
+		}
+		ok, _, _ = kernel32.NewProc("Thread32Next").Call(snapshot, uintptr(unsafe.Pointer(&thread)))
+	}
+	return fail(errors.New("worker's suspended thread was not found"))
 }
 func (d *NativeDriver) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, d.python, append([]string{"-u", d.worker}, args...)...)
 	cmd.Env = append(os.Environ(), "HF_HUB_DISABLE_PROGRESS_BARS=1", "TOKENIZERS_PARALLELISM=false")
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000 | 0x00000004}
 	return cmd
 }
 func (d *NativeDriver) Stats(context.Context) (GPU, error) {
@@ -116,9 +146,11 @@ func (d *NativeDriver) Install(ctx context.Context, r Recipe, progress func(stri
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	if err := d.attach(cmd); err != nil {
+	job, err := attachNative(cmd)
+	if err != nil {
 		return err
 	}
+	defer syscall.CloseHandle(job)
 	if err := cmd.Wait(); err != nil {
 		return fmt.Errorf("model download failed: %w: %s", err, tail.String())
 	}
@@ -151,18 +183,27 @@ func (d *NativeDriver) Start(ctx context.Context, r Recipe, alias string, progre
 	cmd.Env = append(cmd.Env, "AIAS_WORKER_TOKEN="+rt.Token)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
+	var job syscall.Handle
 	if err = cmd.Start(); err == nil {
-		err = d.attach(cmd)
+		job, err = attachNative(cmd)
 	}
 	if err != nil {
 		logFile.Close()
 		d.mu.Unlock()
 		return Runtime{}, err
 	}
-	process := &nativeProcess{cmd: cmd, done: make(chan struct{}), runtime: rt}
+	process := &nativeProcess{cmd: cmd, done: make(chan struct{}), runtime: rt, job: job}
 	d.processes[alias] = process
 	d.mu.Unlock()
-	go func() { cmd.Wait(); logFile.Close(); close(process.done) }()
+	go func() {
+		cmd.Wait()
+		logFile.Close()
+		d.mu.Lock()
+		syscall.CloseHandle(job)
+		process.job = 0
+		close(process.done)
+		d.mu.Unlock()
+	}()
 	progress("Loading weights on the Intel GPU")
 	if err = d.waitReady(ctx, process, r, 5*time.Minute); err != nil {
 		d.Stop(context.Background(), r, rt)
@@ -177,15 +218,14 @@ func (d *NativeDriver) Stop(ctx context.Context, r Recipe, rt Runtime) error {
 		alias = r.ID
 	}
 	p := d.processes[alias]
-	d.mu.Unlock()
 	if p == nil {
+		d.mu.Unlock()
 		return nil
 	}
-	select {
-	case <-p.done:
-	default:
-		p.cmd.Process.Kill()
+	if p.job != 0 {
+		kernel32.NewProc("TerminateJobObject").Call(uintptr(p.job), 1)
 	}
+	d.mu.Unlock()
 	select {
 	case <-p.done:
 	case <-ctx.Done():
