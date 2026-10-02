@@ -13,13 +13,16 @@ import (
 )
 
 type GPU struct {
-	Name  string `json:"name"`
-	Total int    `json:"memory_total_mib"`
-	Used  int    `json:"memory_used_mib"`
-	Free  int    `json:"memory_free_mib"`
+	Shared  bool   `json:"shared_memory,omitempty"`
+	Backend string `json:"backend,omitempty"`
+	Name    string `json:"name"`
+	Total   int    `json:"memory_total_mib"`
+	Used    int    `json:"memory_used_mib"`
+	Free    int    `json:"memory_free_mib"`
 }
 
 type Runtime struct {
+	Token     string `json:"-"`
 	Alias     string `json:"alias"`
 	URL       string `json:"-"`
 	Container string `json:"-"`
@@ -75,6 +78,7 @@ type Driver interface {
 type Manager struct {
 	mu          sync.Mutex
 	ops         sync.Mutex
+	catalog     *Catalog
 	driver      Driver
 	stateDir    string
 	deployments map[string]*Deployment
@@ -90,6 +94,11 @@ func NewManager(dir string, driver Driver) (*Manager, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
+	catalog, err := newCatalog(dir, nativeBackend())
+	if err != nil {
+		return nil, err
+	}
+	m.catalog = catalog
 	data, err := os.ReadFile(filepath.Join(dir, "deployments.json"))
 	if err == nil {
 		var entries []*Deployment
@@ -97,7 +106,7 @@ func NewManager(dir string, driver Driver) (*Manager, error) {
 			return nil, fmt.Errorf("deployment state is invalid: %w", err)
 		}
 		for _, d := range entries {
-			if _, ok := recipeByID(d.RecipeID); !ok || !slugPattern.MatchString(d.Alias) {
+			if _, ok := m.recipeByID(d.RecipeID); !ok || !slugPattern.MatchString(d.Alias) {
 				continue
 			}
 			d.Active = 0
@@ -150,7 +159,7 @@ func (m *Manager) Restore(ctx context.Context) {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Alias < entries[j].Alias })
 	var restart []string
 	for _, d := range entries {
-		r, _ := recipeByID(d.RecipeID)
+		r, _ := m.recipeByID(d.RecipeID)
 		// Stop even an unhealthy surviving container. A failed health probe
 		// does not prove that its memory or old inference request has ended.
 		m.mu.Lock()
@@ -186,7 +195,7 @@ func (m *Manager) reservedLocked() int {
 	total := 0
 	for _, d := range m.deployments {
 		if holdsResources(d) {
-			r, _ := recipeByID(d.RecipeID)
+			r, _ := m.recipeByID(d.RecipeID)
 			total += r.VRAM + d.Burst
 		}
 	}
@@ -198,6 +207,17 @@ func (m *Manager) planLocked(r Recipe, alias string) Plan {
 	if m.restoring {
 		p.Reason = "Restoring the node; retry when initialization finishes."
 		return p
+	}
+	if m.gpu.Shared {
+		p.Need = r.RAM
+		p.Budget = m.gpu.Total - 4096
+		p.Reserved = 0
+		for _, d := range m.deployments {
+			if holdsResources(d) {
+				other, _ := m.recipeByID(d.RecipeID)
+				p.Reserved += other.RAM
+			}
+		}
 	}
 	p.Free = p.Budget - p.Reserved
 	if d := m.deployments[alias]; d != nil && d.Phase == "ready" {
@@ -212,14 +232,14 @@ func (m *Manager) planLocked(r Recipe, alias string) Plan {
 		}
 	}
 	if m.gpuError != "" || m.gpu.Total == 0 {
-		p.Reason = "No usable NVIDIA GPU. Check the Windows driver and WSL GPU access."
+		p.Reason = "The inference device is unavailable. Check the driver and runtime."
 		return p
 	}
-	if m.gpu.Used-p.Reserved > 1536 {
+	if !m.gpu.Shared && m.gpu.Used-p.Reserved > 1536 {
 		p.Reason = "Other applications are using GPU memory. Release it and plan again."
 		return p
 	}
-	if p.Need > p.Budget {
+	if !m.gpu.Shared && p.Need > p.Budget {
 		p.Reason = "The model exceeds this GPU's usable memory budget."
 		return p
 	}
@@ -234,13 +254,13 @@ func (m *Manager) planLocked(r Recipe, alias string) Plan {
 		if !m.ramFitsLocked(r, p.Evict) {
 			return false
 		}
-		if p.Reserved-freed+p.Need > p.Budget || m.gpu.Free+freed < p.Need+512 {
+		if !m.gpu.Shared && (p.Reserved-freed+p.Need > p.Budget || m.gpu.Free+freed < p.Need+512) {
 			return false
 		}
 		// These workers each have a single slot, so a different model needs replacement.
 		if r.Engine == "audio" || r.Engine == "nemo" || r.Engine == "image" {
 			for _, d := range m.deployments {
-				other, _ := recipeByID(d.RecipeID)
+				other, _ := m.recipeByID(d.RecipeID)
 				if d.Alias != alias && other.Engine == r.Engine && d.Phase != "stopped" && d.Phase != "error" && !contains(p.Evict, d.Alias) {
 					return false
 				}
@@ -281,7 +301,7 @@ func (m *Manager) planLocked(r Recipe, alias string) Plan {
 			}
 			for i := at; i <= len(candidates)-left; i++ {
 				p.Evict = append(p.Evict, candidates[i].Alias)
-				cr, _ := recipeByID(candidates[i].RecipeID)
+				cr, _ := m.recipeByID(candidates[i].RecipeID)
 				search(i+1, left-1, freed+cr.VRAM)
 				p.Evict = p.Evict[:len(p.Evict)-1]
 			}
@@ -295,7 +315,7 @@ func (m *Manager) planLocked(r Recipe, alias string) Plan {
 		}
 	}
 	p.Evict = []string{}
-	p.Reason = "Not enough free GPU or WSL memory. Models serving requests cannot be stopped."
+	p.Reason = "Not enough free inference memory. Models serving requests cannot be stopped."
 	return p
 }
 
@@ -309,7 +329,7 @@ func contains(xs []string, s string) bool {
 }
 
 func (m *Manager) Plan(id string) (Plan, error) {
-	r, ok := recipeByID(id)
+	r, ok := m.recipeByID(id)
 	if !ok {
 		return Plan{}, errors.New("unknown recipe")
 	}
@@ -369,7 +389,7 @@ func (m *Manager) progress(j *Job) func(string) {
 }
 
 func (m *Manager) Install(id string, start, evict bool) (*Job, error) {
-	r, ok := recipeByID(id)
+	r, ok := m.recipeByID(id)
 	if !ok {
 		return nil, errors.New("this model has no supported deployment recipe")
 	}
@@ -445,7 +465,7 @@ func (m *Manager) start(ctx context.Context, alias string, evict bool, j *Job) e
 	m.Refresh(ctx)
 	m.mu.Lock()
 	d := m.deployments[alias]
-	r, _ := recipeByID(d.RecipeID)
+	r, _ := m.recipeByID(d.RecipeID)
 	p := m.planLocked(r, alias)
 	if !p.CanFit || (!p.Fits && !evict) {
 		j.Result = map[string]any{"refused": true, "plan": p}
@@ -475,7 +495,7 @@ func (m *Manager) start(ctx context.Context, alias string, evict bool, j *Job) e
 	}
 	m.mu.Unlock()
 	for index, target := range targets {
-		tr, _ := recipeByID(target.RecipeID)
+		tr, _ := m.recipeByID(target.RecipeID)
 		m.progress(j)("Stopping " + target.Alias)
 		err := m.driver.Stop(ctx, tr, target.Runtime)
 		m.mu.Lock()
@@ -557,7 +577,7 @@ func (m *Manager) Stop(alias string) (*Job, error) {
 		return nil, err
 	}
 	copy := *d
-	r, _ := recipeByID(d.RecipeID)
+	r, _ := m.recipeByID(d.RecipeID)
 	return m.jobLocked("stop", alias, func(ctx context.Context, j *Job) error {
 		err := m.driver.Stop(ctx, r, copy.Runtime)
 		m.mu.Lock()
@@ -580,11 +600,14 @@ func (m *Manager) Lease(alias, capability string) (Deployment, Recipe, func(), e
 	if d == nil || d.Phase != "ready" {
 		return Deployment{}, Recipe{}, nil, errors.New("model is not ready")
 	}
-	r, _ := recipeByID(d.RecipeID)
+	r, _ := m.recipeByID(d.RecipeID)
 	if !hasCapability(r, capability) {
 		return Deployment{}, Recipe{}, nil, errors.New("model does not support this operation")
 	}
 	limit := 2
+	if r.Engine == "openvino" {
+		limit = 1
+	}
 	if r.Engine == "image" || r.Engine == "audio" || r.Engine == "nemo" {
 		limit = 1
 	}
@@ -604,8 +627,8 @@ func (m *Manager) Snapshot() map[string]any {
 	defer m.mu.Unlock()
 	deployments := make([]map[string]any, 0, len(m.deployments))
 	for _, d := range m.deployments {
-		r, _ := recipeByID(d.RecipeID)
-		deployments = append(deployments, map[string]any{"alias": d.Alias, "recipe_id": d.RecipeID, "model": r.Model, "engine": r.Engine, "title": r.Title, "capabilities": r.Capabilities, "phase": d.Phase, "ready": d.Phase == "ready", "installed": d.Installed, "active_requests": d.Active, "last_used": d.LastUsed, "error": d.Error, "vram_mib": r.VRAM})
+		r, _ := m.recipeByID(d.RecipeID)
+		deployments = append(deployments, map[string]any{"alias": d.Alias, "recipe_id": d.RecipeID, "model": r.Model, "engine": r.Engine, "title": r.Title, "capabilities": r.Capabilities, "phase": d.Phase, "ready": d.Phase == "ready", "installed": d.Installed, "active_requests": d.Active, "last_used": d.LastUsed, "error": d.Error, "vram_mib": r.VRAM, "ram_mib": r.RAM})
 	}
 	sort.Slice(deployments, func(i, j int) bool { return deployments[i]["alias"].(string) < deployments[j]["alias"].(string) })
 	jobs := make([]Job, 0, len(m.jobs))
@@ -616,7 +639,18 @@ func (m *Manager) Snapshot() map[string]any {
 	if len(jobs) > 50 {
 		jobs = jobs[:50]
 	}
-	return map[string]any{"deployments": deployments, "jobs": jobs, "gpu": m.gpu, "gpu_error": m.gpuError, "budget_mib": m.gpu.Total - 1536, "reserved_mib": m.reservedLocked()}
+	reserved, budget := m.reservedLocked(), m.gpu.Total-1536
+	if m.gpu.Shared {
+		reserved = 0
+		budget = m.gpu.Total - 4096
+		for _, d := range m.deployments {
+			if holdsResources(d) {
+				r, _ := m.recipeByID(d.RecipeID)
+				reserved += r.RAM
+			}
+		}
+	}
+	return map[string]any{"deployments": deployments, "jobs": jobs, "gpu": m.gpu, "gpu_error": m.gpuError, "budget_mib": budget, "reserved_mib": reserved}
 }
 
 func (m *Manager) Job(id string) (Job, bool) {

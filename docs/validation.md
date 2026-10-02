@@ -34,3 +34,12 @@ Safari loaded 24, 48, and 72 unique Hub results by scrolling, and image and audi
 ## Not yet validated
 
 A clean Windows machine without WSL, actual reboot continuation, Intel/NPU/CPU execution, and RTX 50-series AudioCraft. The development MSI is unsigned. Successful upgrade on king is not evidence of a fresh-machine reboot test. All recipes remain experimental, since one GPU is not a compatibility matrix.
+
+
+## 0.3.0 development validation
+
+Intel laptop: ASUS Vivobook 14, Core Ultra 5 225H, Intel Arc 130T driver 32.0.101.8132, 32 GiB RAM. OpenVINO 2026.2 detected CPU, GPU, and NPU. GPU inference was exercised with pinned OpenVINO Qwen3 0.6B INT4 and Qwen2.5 1.5B INT4. Both models stayed loaded and returned streamed responses through the Go API. NPU detection is inventory only; NPU inference is not enabled.
+
+The shared resolver verifies immutable HF revisions, safe architecture families, safetensors or complete OpenVINO IR, and conservative resource estimates. Tests cover rejected gated/remote-code/quantized/oversized formats, persistent aliases, revision pinning, and shared-memory admission with busy-model protection. Windows builds use a native resource adapter and job objects that terminate owned workers with the control plane.
+
+The MSI bundles both backend executables and native Python inference dependencies. CI checks the actual installed Windows control plane, login, static UI, and RAM/disk inventory without claiming GPU execution on the hosted runner. Fresh NVIDIA WSL reboot-continuation remains a separate validation requirement.

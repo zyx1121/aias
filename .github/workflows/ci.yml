@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: shellcheck wsl/bootstrap.sh decoder/decode.sh
-      - run: python3 -m py_compile mcp/server.py mcp/audio.py mcp/vram.py mcp/align.py nemo/server.py audio/server.py image/server.py
+      - run: python3 -m py_compile mcp/server.py mcp/audio.py mcp/vram.py mcp/align.py nemo/server.py audio/server.py image/server.py openvino/worker.py
       - run: python3 -m unittest discover -s mcp -v
       - run: docker compose -f wsl/compose.yaml config -q
 
@@ -27,6 +27,12 @@ jobs:
         working-directory: server
       - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -H=windowsgui' -o ../AIAS.exe .
         working-directory: launcher
+      - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.revision=${{ github.sha }}" -o ../aias-server.exe .
+        working-directory: server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-server
+          path: aias-server.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows-launcher
@@ -43,13 +49,17 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci && npm run typecheck && npm test && npm run lint && npm run build
         working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-export
+          path: web/out
 
   image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: docker build -f server/Dockerfile --build-arg REVISION="$GITHUB_SHA" -t aias-server:0.2.0-dev.1 -t aias-server:sha-$GITHUB_SHA .
-      - run: docker run -d --name aias-ci -p 127.0.0.1:11400:11400 aias-server:0.2.0-dev.1
+      - run: docker build -f server/Dockerfile --build-arg REVISION="$GITHUB_SHA" -t aias-server:0.3.0-dev.1 -t aias-server:sha-$GITHUB_SHA .
+      - run: docker run -d --name aias-ci -p 127.0.0.1:11400:11400 aias-server:0.3.0-dev.1
       - name: Exercise the actual Go and Next.js image
         run: |
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11400/health && break; sleep 1; done
@@ -67,7 +77,7 @@ jobs:
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -e '.result.tools | map(.name) | index("generate_image") != null'
       - name: Package the exact tested image
         run: |
-          docker save aias-server:0.2.0-dev.1 aias-server:sha-$GITHUB_SHA | gzip -1 > server-image.tar.gz
+          docker save aias-server:0.3.0-dev.1 aias-server:sha-$GITHUB_SHA | gzip -1 > server-image.tar.gz
           sha256sum server-image.tar.gz > server-image.sha256
           printf 'aias-server:sha-%s\n' "$GITHUB_SHA" > server-image-tag.txt
       - uses: actions/upload-artifact@v4
@@ -93,6 +103,27 @@ jobs:
         with:
           name: windows-launcher
           path: installer/payload
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-server
+          path: installer/payload
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-export
+          path: installer/payload/web
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.9.4'
+      - name: Package the native OpenVINO runtime
+        shell: pwsh
+        run: |
+          uv python install 3.12.12 --install-dir "$env:RUNNER_TEMP/aias-python"
+          $python = Get-ChildItem "$env:RUNNER_TEMP/aias-python" -Filter python.exe -Recurse | Select-Object -First 1
+          Copy-Item $python.Directory.FullName installer/payload/runtime -Recurse
+          uv pip install --python installer/payload/runtime/python.exe --target installer/payload/runtime/Lib/site-packages -r openvino/requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw 'OpenVINO packaging failed' }
+          & installer/payload/runtime/python.exe -c "import openvino_genai, fastapi, uvicorn; print('Native runtime ready')"
+          if ($LASTEXITCODE -ne 0) { throw 'OpenVINO import failed' }
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'
@@ -100,7 +131,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet tool install --global wix --version 6.0.2
-          foreach ($dir in 'scripts','wsl','decoder','nemo','audio','image') { Copy-Item $dir installer/payload -Recurse }
+          foreach ($dir in 'scripts','wsl','decoder','nemo','audio','image','openvino') { Copy-Item $dir installer/payload -Recurse }
           Copy-Item LICENSE installer/payload
           ./installer/build.ps1
       - name: Verify MSI install and removal without provisioning the CI machine
@@ -110,9 +141,10 @@ jobs:
           $p = Start-Process msiexec -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart', '/l*v', 'msi-install.log') -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content msi-install.log -Tail 80; throw "Install returned $($p.ExitCode)" }
           if (-not (Test-Path "$env:ProgramFiles\AIAS Store\AIAS.exe")) { throw 'Missing launcher' }
+          & "$env:ProgramFiles\AIAS Store\scripts\test-native.ps1" -AppDir "$env:ProgramFiles\AIAS Store"
           $p = Start-Process msiexec -ArgumentList @('/x', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Uninstall returned $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: aias-0.2.0-dev.1-msi
+          name: aias-0.3.0-dev.1-msi
           path: installer/Output/*.msi

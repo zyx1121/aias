@@ -54,7 +54,7 @@ func (a *App) generate(w http.ResponseWriter, r *http.Request, engine string) {
 		apiError(w, 400, err)
 		return
 	}
-	recipe, _ := recipeByID(alias)
+	recipe, _ := a.manager.recipeByID(alias)
 	capability := "text-to-image"
 	if engine == "audio" {
 		capability = "music"

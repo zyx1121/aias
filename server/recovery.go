@@ -20,7 +20,7 @@ func (m *Manager) recoverRuntime(alias string) error {
 	d.Phase = "unhealthy"
 	d.Desired = false
 	d.Error = "Runtime response was interrupted; stopping the worker before releasing its resources."
-	r, _ := recipeByID(d.RecipeID)
+	r, _ := m.recipeByID(d.RecipeID)
 	runtime := d.Runtime
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -47,7 +47,7 @@ func (m *Manager) Reconcile(ctx context.Context) {
 	}
 	m.mu.Unlock()
 	for _, d := range entries {
-		r, _ := recipeByID(d.RecipeID)
+		r, _ := m.recipeByID(d.RecipeID)
 		if _, ok := m.driver.Discover(ctx, r, d.Alias); !ok {
 			m.mu.Lock()
 			current := m.deployments[d.Alias]

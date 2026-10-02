@@ -125,9 +125,17 @@ try {
 
   Step 'Inspecting CPU, GPU, NPU, memory and storage'
   & "$AppDir\scripts\inventory.ps1"
+  Step 'Selecting the inference runtime'
+  $intel = Get-CimInstance Win32_VideoController | Where-Object Name -match 'Intel.*(Arc|Iris|UHD)'
+  $nvidia = Get-CimInstance Win32_VideoController | Where-Object Name -match 'NVIDIA'
+  if ($intel -and -not $nvidia) {
+    & "$AppDir\scripts\install-intel.ps1" -AppDir $AppDir
+    Stop-Transcript | Out-Null
+    exit 0
+  }
   Step 'Checking for an NVIDIA GPU'
   $gpu = Get-CimInstance Win32_VideoController | Where-Object Name -match 'NVIDIA'
-  if (-not $gpu) { throw 'No NVIDIA GPU found. aias needs one, with a current driver.' }
+  if (-not $gpu) { throw 'No supported Intel or NVIDIA GPU found. Install a current Windows driver.' }
   Write-Host ($gpu.Name -join ', ')
 
   Step 'Checking WSL'

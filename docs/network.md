@@ -27,7 +27,9 @@ Persist this one manual rule without copying dynamic PVE firewall or Tailscale c
 
 Set `AIAS_PUBLIC_DOMAIN=nvidia.aias.zyx.tw` in `/opt/aias/.env` and recreate only the AIAS service when no jobs or requests are running. Certificates must cover both the node root and `*.nvidia.aias.zyx.tw`; a certificate for `*.aias.zyx.tw` does not cover model aliases.
 
-A future Intel node needs its own domain, routing target, keys, inventory, supported runtime adapter, and hardware validation. The NVIDIA node must not advertise Intel execution before those exist.
+The Intel node uses `intel.aias.zyx.tw` and `*.intel.aias.zyx.tw`, with the same DNS-only gateway address. Its upstream is laptop at `100.100.1.101:11401`, forwarded to the native Go service at `127.0.0.1:11400`. Use `deploy/intel.Caddyfile`, an independent TLS certificate, and the same narrow SNAT rule with destination `100.100.1.101/32`. Intel configuration lives in `C:\ProgramData\aias\node.json`; each node owns separate account, session, and inference credentials.
+
+On laptop, Ethernet interface 34 has IPv4/IPv6 metric 10 and Wi-Fi interface 7 has metric 300. The validated wired address is `192.168.1.49`; routing uses the stable Tailscale address. The USB Ethernet adapter negotiates 100 Mbps. Do not reuse these interface indices on another PC.
 
 ## Verification
 

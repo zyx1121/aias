@@ -279,13 +279,16 @@ func (d *DockerDriver) Start(ctx context.Context, r Recipe, alias string, progre
 		}
 		util := float64(r.VRAM) / float64(gpu.Total)
 		args := []string{"run", "-d", "--no-deps", "--name", name, "--label", "aias.store=" + alias, "--label", "aias.engine=vllm", "--label", "aias.model=" + r.Model, "vllm", "--model=" + r.Model, "--served-model-name=" + r.Model, "--max-model-len=" + strconv.Itoa(r.Context), fmt.Sprintf("--gpu-memory-utilization=%.3f", util), "--kv-cache-memory=536870912", "--max-num-seqs=2", "--enforce-eager"}
+		if r.ID == resolvedID(r.HFRepo) {
+			args = append(args, "--dtype=half", "--load-format=safetensors")
+		}
 		if r.Revision != "" {
 			args = append(args, "--revision="+r.Revision)
 		}
 		if hasCapability(r, "vision") {
 			args = append(args, `--limit-mm-per-prompt={"image":1,"video":0}`, `--mm-processor-kwargs={"size":{"longest_edge":262144,"shortest_edge":65536}}`)
 		}
-		if r.ID == "whisper" {
+		if hasCapability(r, "transcription") {
 			args = append(args, "--max-num-batched-tokens=2048")
 			for i, s := range args {
 				if strings.HasPrefix(s, "--kv-cache-memory=") {

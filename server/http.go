@@ -140,8 +140,10 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		jsonReply(w, 200, data)
 	case path == "hardware" && r.Method == "GET":
 		jsonReply(w, 200, a.hardware())
+	case path == "hub/resolve" && r.Method == "POST":
+		a.resolveHub(w, r)
 	case path == "recipes" && r.Method == "GET":
-		jsonReply(w, 200, map[string]any{"schema_version": "v1", "recipes": recipes})
+		jsonReply(w, 200, map[string]any{"schema_version": "v1", "recipes": a.manager.catalog.all()})
 	case path == "hub" && r.Method == "GET":
 		a.hub(w, r)
 	case path == "plan" && r.Method == "POST":
@@ -248,7 +250,7 @@ func (a *App) alias(r *http.Request, model string) (string, error) {
 	host := hostname(r.Host)
 	if a.auth.Domain != "" && strings.HasSuffix(host, "."+a.auth.Domain) {
 		alias := strings.TrimSuffix(host, "."+a.auth.Domain)
-		recipe, ok := recipeByID(alias)
+		recipe, ok := a.manager.recipeByID(alias)
 		if !ok {
 			return "", errors.New("unknown model endpoint")
 		}
@@ -257,7 +259,7 @@ func (a *App) alias(r *http.Request, model string) (string, error) {
 		}
 		return alias, nil
 	}
-	for _, recipe := range recipes {
+	for _, recipe := range a.manager.catalog.all() {
 		if model == recipe.ID || model == recipe.Model {
 			return recipe.ID, nil
 		}
@@ -340,6 +342,9 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(workerContext, "POST", d.Runtime.URL+"/v1/chat/completions", bytes.NewReader(encoded))
 	req.Header.Set("Content-Type", "application/json")
+	if d.Runtime.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+d.Runtime.Token)
+	}
 	resp, err := (&http.Client{Timeout: 10 * time.Minute}).Do(req)
 	if err != nil {
 		a.manager.recoverRuntime(alias)
