@@ -65,7 +65,7 @@ jobs:
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11400/health && break; sleep 1; done
           curl -fsS http://127.0.0.1:11400/health | jq -e '.backend == "go"'
           curl -fsS http://127.0.0.1:11400/health | jq -e --arg revision "$GITHUB_SHA" '.revision == $revision'
-          curl -fsS http://127.0.0.1:11400/ | grep -q AIAS
+          curl -fsS http://127.0.0.1:11400/ | grep -q '<title>AI App Store</title>'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:11400/api/v1/status)" = 401
           curl -fsS http://127.0.0.1:11400/api/v1/session -c "$RUNNER_TEMP/aias-session.txt" \
             -H 'Content-Type: application/json' -d '{"username":"user","password":"user"}' | jq -e '.authenticated'

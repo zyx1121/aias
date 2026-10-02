@@ -12,8 +12,8 @@ export function orderRecipes(recipes: Recipe[], status: Status | null): Recipe[]
   return [...recipes].sort((a, b) => {
     const installed = (r: Recipe) => Number(status?.deployments.some(d => d.recipe_id === r.id && d.installed));
     const memory = (r: Recipe) => r.engine === "openvino" ? r.ram_mib : r.vram_mib;
-    return recipeRank(a, status) - recipeRank(b, status) || installed(b) - installed(a) ||
-      Number(b.maturity === "verified") - Number(a.maturity === "verified") || memory(a) - memory(b) || a.title.localeCompare(b.title);
+    return recipeRank(a, status) - recipeRank(b, status) || Number(b.maturity === "verified") - Number(a.maturity === "verified") ||
+      installed(b) - installed(a) || memory(a) - memory(b) || a.title.localeCompare(b.title);
   });
 }
 export function orderHubModels(models: HubModel[], recipes: Recipe[], status: Status | null): HubModel[] {

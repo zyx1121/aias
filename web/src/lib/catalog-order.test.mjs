@@ -11,7 +11,7 @@ test("running and usable models precede models needing memory or a different mac
   const recipes = [recipe("large"), recipe("room"), recipe("small", 1000), recipe("ready"), recipe("installed"), recipe("verified")];
   recipes[5].maturity = "verified";
   const status = { deployments: [{recipe_id:"installed", installed:true}], availability: { large:"too-large", room:"needs-room", small:"fits", ready:"ready", installed:"fits", verified:"fits" } };
-  assert.deepEqual(orderRecipes(recipes, status).map(r => r.id), ["ready", "installed", "verified", "small", "room", "large"]);
+  assert.deepEqual(orderRecipes(recipes, status).map(r => r.id), ["ready", "verified", "installed", "small", "room", "large"]);
   assert.equal(recipes[0].id, "large");
   status.availability.room = "fits";
   assert.ok(orderRecipes(recipes, status).findIndex(r => r.id === "room") < 5);
