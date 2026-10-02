@@ -82,3 +82,9 @@ Eight additional recipes were installed and exercised with nonstream arithmetic,
 Six Intel recipes and ten NVIDIA recipes are marked verified. The nineteen newly exercised recipes all completed inference, but the three with observed answer-quality issues remain experimental. These small checks establish basic functionality, not a benchmark score or a general accuracy guarantee.
 
 The same existing app mark is supplied as SVG, PNG, ICO, and Apple icon assets. Browser metadata uses only `AI App Store`. Container and Windows installer smoke checks assert the new page title. The Windows package version is `0.3.2`, corresponding to release `0.3.0-dev.2`.
+
+### Controlled Windows upgrade
+
+The `0.3.2` MSI installed on both hosts with exit code 0. On the Intel laptop, Windows Application Control then blocked the new unsigned control-plane executable (Code Integrity event 3077). The previously working official `0.3.0-dev.1` executable was restored without changing Windows protection settings. The laptop retains that backend while receiving the expanded pinned catalog and current static web app. GPU runtimes, model data, and credentials are preserved.
+
+The web app supports this mixed-version deployment. When an older server omits the catalog availability map, the browser requests its existing read-only admission plans with at most four concurrent requests. It uses those plans for resource ordering and still requires the normal installation or eviction confirmation for mutations. Tests cover ready models, fits, memory and disk limits, unavailable plans, and request concurrency. Windows CI validates packaging, but does not reproduce every enterprise or Smart App Control policy. A trusted code-signing solution is still needed for reliable new executable delivery on such systems.

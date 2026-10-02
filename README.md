@@ -128,6 +128,7 @@ See [validation notes](docs/validation.md) for measured results and remaining ch
 ## Limitations
 
 - This is a single-owner development release, not a multi-tenant public inference service.
+- Windows Application Control can block the unsigned native executable even after MSI installation succeeds. The tested Intel laptop retains the preceding working control plane with the current catalog and web app. The web app supports older servers through their read-only admission-plan API; reliable executable upgrades on controlled Windows systems require trusted code signing.
 - The Ollama recipe uses an upstream mutable model tag; its resolved weight digest is not yet recorded. Hugging Face recipe revisions are pinned.
 - Shared NVIDIA recipes cover safetensors Qwen2/Qwen3, Llama, Mistral, Gemma/Gemma2, Phi3, and Whisper architectures without custom repository code. Intel recipes use complete preconverted chat models from the OpenVINO publisher. Quantized NVIDIA weights, GGUF, adapters, gated models, and unknown architectures require separate runtime support. Resource estimates are conservative, and shared family recipes remain experimental until each model is exercised.
 - Deployment intent persists. Jobs and chat history do not survive a service restart; surviving workers are stopped and desired models are readmitted on startup.
