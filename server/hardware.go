@@ -4,30 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"runtime"
-	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
-
-func linuxMemory() map[string]any {
-	out := map[string]any{}
-	data, _ := os.ReadFile("/proc/meminfo")
-	for _, line := range strings.Split(string(data), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		n, _ := strconv.ParseInt(fields[1], 10, 64)
-		if fields[0] == "MemTotal:" {
-			out["total_bytes"] = n * 1024
-		}
-		if fields[0] == "MemAvailable:" {
-			out["available_bytes"] = n * 1024
-		}
-	}
-	return out
-}
 
 func hardwareInventory(path, stateDir string, gpu GPU) map[string]any {
 	host := map[string]any{}
@@ -37,9 +16,7 @@ func hardwareInventory(path, stateDir string, gpu GPU) map[string]any {
 			host["age_seconds"] = time.Since(info.ModTime()).Seconds()
 		}
 	}
-	var disk syscall.Statfs_t
-	syscall.Statfs(stateDir, &disk)
-	free := int64(disk.Bavail) * disk.Bsize
+	totalDisk, free := runtimeDisk(stateDir)
 	virtualFree := free
 	hostVerified := false
 	var hostTotal, hostFree int64
@@ -67,11 +44,11 @@ func hardwareInventory(path, stateDir string, gpu GPU) map[string]any {
 	}
 	ram := host["ram"]
 	if ram == nil {
-		ram = linuxMemory()
+		ram = runtimeMemory()
 	}
 	npu := host["npu"]
 	if npu == nil {
 		npu = []any{}
 	}
-	return map[string]any{"host": host, "cpu": cpu, "ram": ram, "runtime_ram": linuxMemory(), "gpu": gpu, "npu": npu, "storage": map[string]any{"free_bytes": free, "virtual_free_bytes": virtualFree, "total_bytes": int64(disk.Blocks) * disk.Bsize, "host_verified": hostVerified, "host_total_bytes": hostTotal, "host_free_bytes": hostFree, "host_device": hostDevice}, "backends": []map[string]any{{"id": "nvidia-cuda", "available": gpu.Total > 0}, {"id": "intel-openvino", "available": false, "reason": "Backend planned; hardware validation required."}, {"id": "cpu", "available": false, "reason": "Backend planned."}}}
+	return map[string]any{"host": host, "cpu": cpu, "ram": ram, "runtime_ram": runtimeMemory(), "gpu": gpu, "npu": npu, "storage": map[string]any{"free_bytes": free, "virtual_free_bytes": virtualFree, "total_bytes": totalDisk, "host_verified": hostVerified, "host_total_bytes": hostTotal, "host_free_bytes": hostFree, "host_device": hostDevice}, "backends": []map[string]any{{"id": "nvidia-cuda", "available": gpu.Total > 0 && !gpu.Shared}, {"id": "intel-openvino", "available": gpu.Backend == "openvino"}, {"id": "cpu", "available": false, "reason": "Backend planned."}}}
 }

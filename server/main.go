@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 )
 
-var version = "0.2.0-dev.1"
+var version = "0.3.0-dev.1"
 var revision = "development"
 
 func env(key, fallback string) string {
@@ -20,13 +22,29 @@ func env(key, fallback string) string {
 	return fallback
 }
 
+func nativeBackend() bool { return runtime.GOOS == "windows" }
+
 func main() {
+	if err := platformConfig(); err != nil {
+		log.Fatal(err)
+	}
 	state := env("AIAS_STATE", "/state")
 	auth, err := NewAuth(state, os.Getenv("AIAS_PUBLIC_DOMAIN"))
 	if err != nil {
 		log.Fatal(err)
 	}
-	driver := NewDockerDriver(env("AIAS_COMPOSE", "/opt/aias/compose.yaml"))
+	var driver Driver = NewDockerDriver(env("AIAS_COMPOSE", "/opt/aias/compose.yaml"))
+	if nativeBackend() {
+		driver, err = newNativeDriver(state)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	for _, dir := range []string{env("AIAS_OUT", "/out"), filepath.Join(state, "workers")} {
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			log.Fatal(err)
+		}
+	}
 	manager, err := NewManager(state, driver)
 	if err != nil {
 		log.Fatal(err)

@@ -11,7 +11,7 @@ $Distro  = 'aias'
 $DataDir = Join-Path $env:ProgramData 'aias'
 
 # Exact names only: other tools on a machine may use an aias- prefix.
-foreach ($task in 'aias-wsl', 'aias-resume', 'aias-hardware') {
+foreach ($task in 'aias-wsl', 'aias-resume', 'aias-hardware', 'aias-native') {
   if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
     Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $task -Confirm:$false

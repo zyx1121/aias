@@ -1,5 +1,13 @@
 package main
 
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+)
+
 // Recipes are reviewed deployment instructions. Hub metadata is never executable configuration.
 type Recipe struct {
 	ID           string   `json:"id"`
@@ -45,4 +53,85 @@ func hasCapability(r Recipe, capability string) bool {
 		}
 	}
 	return false
+}
+
+// Each node owns its resolved catalog. Immutable revisions survive restarts.
+type Catalog struct {
+	mu      sync.RWMutex
+	path    string
+	entries map[string]Recipe
+}
+
+func newCatalog(dir string, intel bool) (*Catalog, error) {
+	c := &Catalog{path: filepath.Join(dir, "recipes.json"), entries: map[string]Recipe{}}
+	seeds := recipes
+	if intel {
+		seeds = intelRecipes
+	}
+	for _, r := range seeds {
+		c.entries[r.ID] = r
+	}
+	data, err := os.ReadFile(c.path)
+	if err == nil {
+		var saved []Recipe
+		if err = json.Unmarshal(data, &saved); err != nil {
+			return nil, err
+		}
+		for _, r := range saved {
+			if validResolvedRecipe(r, intel) {
+				c.entries[r.ID] = r
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	return c, nil
+}
+func (c *Catalog) get(id string) (Recipe, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	r, ok := c.entries[id]
+	return r, ok
+}
+func (c *Catalog) all() []Recipe {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	rows := make([]Recipe, 0, len(c.entries))
+	for _, r := range c.entries {
+		rows = append(rows, r)
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Title < rows[j].Title })
+	return rows
+}
+func (c *Catalog) add(r Recipe) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// Re-resolving a model never changes a deployed revision or its reservation.
+	if _, exists := c.entries[r.ID]; exists {
+		return nil
+	}
+	rows := make([]Recipe, 0, len(c.entries)+1)
+	for _, old := range c.entries {
+		rows = append(rows, old)
+	}
+	rows = append(rows, r)
+	data, err := json.MarshalIndent(rows, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err = os.WriteFile(c.path+".tmp", data, 0600); err != nil {
+		return err
+	}
+	if err = os.Rename(c.path+".tmp", c.path); err != nil {
+		return err
+	}
+	c.entries[r.ID] = r
+	return nil
+}
+func (m *Manager) recipeByID(id string) (Recipe, bool) { return m.catalog.get(id) }
+
+var intelRecipes = []Recipe{
+	{"qwen3", "Qwen3 0.6B", "openvino", "OpenVINO/Qwen3-0.6B-int4-ov", "OpenVINO/Qwen3-0.6B-int4-ov", "f864c6106efb6c7f7b4ef274a78a98e37210dddd", []string{"chat"}, 0, 3072, 4096, 2048, "Apache-2.0", "INT4 chat on Intel Arc using OpenVINO.", "experimental"},
+	{"qwen3-17b", "Qwen3 1.7B", "openvino", "OpenVINO/Qwen3-1.7B-int4-ov", "OpenVINO/Qwen3-1.7B-int4-ov", "6f32d81e9deebeca30bb5490a7176cf4fa8c79e3", []string{"chat"}, 0, 4096, 6144, 2048, "Apache-2.0", "INT4 chat on Intel Arc using OpenVINO.", "experimental"},
+	{"qwen25", "Qwen2.5 1.5B Instruct", "openvino", "OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov", "OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov", "4d14c299e35d8b74e3471f9e92bd1377fae50736", []string{"chat"}, 0, 4096, 6144, 2048, "Apache-2.0", "INT4 instruction following on Intel Arc using OpenVINO.", "experimental"},
 }

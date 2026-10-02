@@ -35,10 +35,10 @@ export function StatusPanel({ status, connected, onLogout }: { status: Status | 
     </div>
     {error && <p role="alert" className="text-sm text-muted-foreground">{error}</p>}
     <section className="space-y-4" aria-label="執行環境資源">
-      <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-sm font-medium">執行環境</h2><p className="text-xs text-muted-foreground">{status ? `模型已配置 ${mib(status.reserved_mib)} / ${mib(Math.max(0, status.budget_mib))} VRAM 預算` : "正在取得資源"}</p></div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <UsageRing label="GPU 記憶體" total={status ? status.gpu.memory_total_mib * 1024 ** 2 : undefined} used={status ? status.gpu.memory_used_mib * 1024 ** 2 : undefined} />
-        <UsageRing label="記憶體" total={hardware?.runtime_ram.total_bytes} free={hardware?.runtime_ram.available_bytes} />
+      <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-sm font-medium">執行環境</h2><p className="text-xs text-muted-foreground">{status ? `模型已配置 ${mib(status.reserved_mib)} / ${mib(Math.max(0, status.budget_mib))} ${status.gpu.shared_memory ? "共享記憶體" : "VRAM"} 預算` : "正在取得資源"}</p></div>
+      <div className={`grid gap-4 sm:grid-cols-2 ${status?.gpu.shared_memory ? "" : "lg:grid-cols-3"}`}>
+        {!status?.gpu.shared_memory && <UsageRing label="GPU 記憶體" total={status ? status.gpu.memory_total_mib * 1024 ** 2 : undefined} used={status ? status.gpu.memory_used_mib * 1024 ** 2 : undefined} />}
+        <UsageRing label={status?.gpu.shared_memory ? "共享記憶體" : "記憶體"} total={hardware?.runtime_ram.total_bytes} free={hardware?.runtime_ram.available_bytes} />
         <UsageRing label="磁碟" total={storage?.total_bytes} free={storage?.virtual_free_bytes} />
       </div>
       {storage && <p className="text-xs text-muted-foreground">可供安裝使用 {bytes(storage.free_bytes)}</p>}

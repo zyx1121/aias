@@ -8,7 +8,7 @@ RUN npm run build
 FROM golang:1.26.5-bookworm AS build
 WORKDIR /src
 COPY server/ ./
-ARG VERSION=0.2.0-dev.1
+ARG VERSION=0.3.0-dev.1
 ARG REVISION=development
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.revision=${REVISION}" -o /aias-server .
 

@@ -31,7 +31,7 @@ func (m *Manager) storageLocked(r Recipe) error {
 	reserved := int64(2048 + r.Disk)
 	for _, d := range m.deployments {
 		if d.Phase == "installing" {
-			other, _ := recipeByID(d.RecipeID)
+			other, _ := m.recipeByID(d.RecipeID)
 			reserved += int64(other.Disk)
 		}
 	}
@@ -51,7 +51,7 @@ func (m *Manager) ramFitsLocked(r Recipe, evict []string) bool {
 		if !holdsResources(d) {
 			continue
 		}
-		other, _ := recipeByID(d.RecipeID)
+		other, _ := m.recipeByID(d.RecipeID)
 		if contains(evict, d.Alias) {
 			freed += int64(other.RAM)
 			continue
@@ -61,5 +61,9 @@ func (m *Manager) ramFitsLocked(r Recipe, evict []string) bool {
 			pending += int64(other.RAM)
 		}
 	}
-	return reserved+1024 <= resources.RAMTotal && pending+1024 <= resources.RAMAvailable+freed
+	reserve := int64(1024)
+	if m.gpu.Shared {
+		reserve = 4096
+	}
+	return reserved+reserve <= resources.RAMTotal && pending+reserve <= resources.RAMAvailable+freed
 }

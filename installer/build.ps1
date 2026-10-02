@@ -1,4 +1,4 @@
-param([string]$Version = '0.2.0-dev.1', [string]$MsiVersion = '0.2.1', [string]$Wix = 'wix', [string]$Payload = "$PSScriptRoot\payload")
+param([string]$Version = '0.3.0-dev.1', [string]$MsiVersion = '0.3.1', [string]$Wix = 'wix', [string]$Payload = "$PSScriptRoot\payload")
 $ErrorActionPreference = 'Stop'
 $Payload = (Resolve-Path $Payload).Path
 if (-not (Test-Path "$Payload\AIAS.exe") -or -not (Test-Path "$Payload\server-image.tar.gz")) { throw 'Build the Linux image and Windows launcher on the development VM first.' }

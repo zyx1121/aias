@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { api, capabilityLabels, errorMessage, mib, phaseLabels, type HubModel, type Recipe, type Status } from "@/lib/api";
+import { api, post, capabilityLabels, errorMessage, mib, phaseLabels, type HubModel, type Recipe, type Status } from "@/lib/api";
 
 const categories = [
   { id: "all", label: "全部", capabilities: [] },
@@ -45,7 +45,7 @@ export function CatalogBrowser({ recipes, status, busy, active, onPreview, onUse
         return <Card key={recipe.id}><CardContent className="flex h-full flex-col gap-4 pt-5">
           <div className="flex items-start justify-between gap-4"><div><h3 className="text-sm font-medium">{recipe.title}</h3><a className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" href={`https://huggingface.co/${recipe.hf_repo}`} target="_blank" rel="noreferrer">{recipe.hf_repo.split('/')[0]}<ArrowUpRight className="size-3" /></a></div><Badge variant="outline">{deployment ? phaseLabels[deployment.phase] : recipe.maturity === "verified" ? "已驗證" : "實驗性"}</Badge></div>
           <div className="flex flex-wrap gap-2">{recipe.capabilities.map(cap => <Badge variant="secondary" key={cap}>{capabilityLabels[cap] || cap}</Badge>)}</div>
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t pt-4"><span className="text-xs text-muted-foreground">預估 VRAM {mib(recipe.vram_mib)}</span><Button size="sm" variant={deployment?.ready ? "outline" : "default"} disabled={busy || (!!deployment && ["installing", "starting", "stopping"].includes(deployment.phase))} onClick={() => deployment?.ready ? onUse(recipe.id) : onPreview(recipe)}>{deployment?.ready ? <><Play />使用</> : deployment?.installed ? <><Play />啟動</> : <><Download />安裝</>}</Button></div>
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t pt-4"><span className="text-xs text-muted-foreground">預估 {recipe.engine === "openvino" ? "記憶體" : "VRAM"} {mib(recipe.engine === "openvino" ? recipe.ram_mib : recipe.vram_mib)}</span><Button size="sm" variant={deployment?.ready ? "outline" : "default"} disabled={busy || (!!deployment && ["installing", "starting", "stopping"].includes(deployment.phase))} onClick={() => deployment?.ready ? onUse(recipe.id) : onPreview(recipe)}>{deployment?.ready ? <><Play />使用</> : deployment?.installed ? <><Play />啟動</> : <><Download />安裝</>}</Button></div>
         </CardContent></Card>;
       })}</div>
     </section>}
@@ -55,6 +55,8 @@ export function CatalogBrowser({ recipes, status, busy, active, onPreview, onUse
 
 function HubResults({ category, query, recipes, active, onPreview }: { category: Category; query: string; recipes: Recipe[]; active: boolean; onPreview: Props["onPreview"] }) {
   const [models, setModels] = useState<HubModel[]>([]);
+  const [resolving, setResolving] = useState("");
+  const [compatibilityError, setCompatibilityError] = useState("");
   const [next, setNext] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -63,6 +65,15 @@ function HubResults({ category, query, recipes, active, onPreview }: { category:
   const controller = useRef<AbortController | null>(null);
   const inFlight = useRef(false);
   const alive = useRef(false);
+
+  async function resolve(model: HubModel) {
+    setResolving(model.id); setCompatibilityError("");
+    try {
+      const { recipe } = await post<{ recipe: Recipe }>("hub/resolve", { repo_id: model.id });
+      if (alive.current) onPreview(recipe);
+    } catch (e) { if (alive.current) setCompatibilityError(`${model.id}：${errorMessage(e)}`); }
+    finally { if (alive.current) setResolving(""); }
+  }
 
   const loadPage = useCallback(async () => {
     if (inFlight.current || !alive.current) return;
@@ -105,10 +116,11 @@ function HubResults({ category, query, recipes, active, onPreview }: { category:
 
   return <section className="space-y-4" aria-label="Hugging Face 模型">
     <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-sm font-medium">Hugging Face</h2><span className="text-xs text-muted-foreground">已載入 {models.length} 個模型</span></div>
+    {compatibilityError && <p role="alert" className="break-words text-sm text-muted-foreground">{compatibilityError}</p>}
     <div className="grid gap-4 md:grid-cols-2">{models.map(model => <Card key={model.id} data-hub-model={model.id}><CardContent className="flex h-full flex-col gap-4 pt-5">
       <a href={model.source_url} target="_blank" rel="noreferrer" className="flex min-w-0 items-start justify-between gap-3 text-sm font-medium"><span className="break-all">{model.id}</span><ArrowUpRight className="size-4 shrink-0" /></a>
       <div className="flex flex-wrap gap-2">{model.pipeline_tag && <Badge variant="secondary" className="max-w-full whitespace-normal break-all">{capabilityLabels[model.pipeline_tag] || model.pipeline_tag}</Badge>}{model.gated && <Badge variant="outline">需接受授權</Badge>}</div>
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{new Intl.NumberFormat("zh-TW", { notation: "compact" }).format(model.downloads || 0)} 次下載</span>{model.recipe_ids.length > 0 ? <Button size="sm" onClick={() => { const recipe = recipes.find(r => r.id === model.recipe_ids[0]); if (recipe) onPreview(recipe); }}>查看安裝計畫</Button> : <span className="text-xs text-muted-foreground">尚無安裝配方</span>}</div>
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{new Intl.NumberFormat("zh-TW", { notation: "compact" }).format(model.downloads || 0)} 次下載</span>{model.recipe_ids.length > 0 ? <Button size="sm" onClick={() => { const recipe = recipes.find(r => r.id === model.recipe_ids[0]); if (recipe) onPreview(recipe); }}>查看安裝計畫</Button> : !model.gated && ["text-generation", "conversational", "automatic-speech-recognition"].includes(model.pipeline_tag || "") ? <Button size="sm" variant="outline" disabled={!!resolving} onClick={() => void resolve(model)}>{resolving === model.id ? <><LoaderCircle className="motion-safe:animate-spin" />檢查中</> : "檢查安裝計畫"}</Button> : <span className="text-xs text-muted-foreground">{model.gated ? "需先取得模型授權" : "此格式尚待支援"}</span>}</div>
     </CardContent></Card>)}</div>
     <div ref={sentinel} className="flex min-h-20 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground" aria-live="polite">
       {loading ? <span className="flex items-center gap-2"><LoaderCircle className="size-4 motion-safe:animate-spin" />正在載入模型</span> : error ? <><p role="alert">{error}</p><Button variant="outline" onClick={() => void loadPage()}>重試載入</Button></> : next ? <Button variant="ghost" onClick={() => void loadPage()}>載入更多</Button> : <p>{models.length ? "已顯示所有結果" : "找不到符合的模型。"}</p>}

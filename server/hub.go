@@ -76,7 +76,7 @@ func (a *App) hub(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		ids := []string{}
-		for _, recipe := range recipes {
+		for _, recipe := range a.manager.catalog.all() {
 			if recipe.HFRepo == id {
 				ids = append(ids, recipe.ID)
 			}

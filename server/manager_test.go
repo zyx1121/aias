@@ -21,7 +21,7 @@ type fakeDriver struct {
 }
 
 func (d *fakeDriver) Stats(context.Context) (GPU, error) {
-	return GPU{"Test GPU", 10240, 1024, 9216}, nil
+	return GPU{Name: "Test GPU", Total: 10240, Used: 1024, Free: 9216}, nil
 }
 func (d *fakeDriver) Install(ctx context.Context, _ Recipe, _ func(string)) error {
 	if d.installGate != nil {
