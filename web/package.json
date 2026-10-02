@@ -1,6 +1,6 @@
 {
   "name": "aias-web",
-  "version": "0.3.0-dev.5",
+  "version": "0.3.0-dev.6",
   "private": true,
   "scripts": {
     "dev": "next dev",
