@@ -9,34 +9,31 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { api, post, errorMessage, fileDataURL, capabilityLabels, type Deployment, type Job, type Status } from "@/lib/api";
+import { api, post, errorMessage, fileDataURL, capabilityLabels, phaseLabels, type Recipe, type Job, type Status } from "@/lib/api";
+import { workspaceMode, workspaceModels, workspaceModes as modes, type WorkspaceMode as Mode, type WorkspaceModel } from "@/lib/model-launch";
 
-type Mode = "chat" | "image" | "audio";
-const modes: { id: Mode; label: string; capabilities: string[] }[] = [
-  { id: "chat", label: "聊天", capabilities: ["chat"] },
-  { id: "image", label: "圖片", capabilities: ["text-to-image"] },
-  { id: "audio", label: "音訊", capabilities: ["music", "sound-effects", "transcription", "diarization"] },
-];
-
-export function Workspace({ status, preferredModel, onStore, onRefresh }: { status: Status | null; preferredModel: string; onStore: () => void; onRefresh: () => Promise<void> }) {
-  const preferred = status?.deployments.find(d => d.alias === preferredModel);
-  const [mode, setMode] = useState<Mode>(() => modes.find(m => preferred?.capabilities.some(c => m.capabilities.includes(c)))?.id ?? "chat");
-  const [selected, setSelected] = useState(preferredModel);
-  const supported = modes.find(m => m.id === mode)!.capabilities;
-  const models = status?.deployments.filter(d => d.ready && d.capabilities.some(c => supported.includes(c))) ?? [];
+export function Workspace({ status, recipes, preferredModel, request, onStore, onModels, onRefresh }: { status: Status | null; recipes: Recipe[]; preferredModel: string; request: number; onStore: () => void; onModels: () => void; onRefresh: () => Promise<void> }) {
+  const preferred = status?.deployments.find(d => d.alias === preferredModel) ?? recipes.find(recipe => recipe.id === preferredModel);
+  const [selection, setSelection] = useState(() => ({ request, mode: workspaceMode(preferred), selected: preferredModel }));
+  if (selection.request !== request) setSelection({ request, mode: workspaceMode(preferred), selected: preferredModel });
+  const { mode, selected } = selection;
+  const models = workspaceModels(status?.deployments ?? [], recipes, preferredModel, mode);
   const model = models.find(d => d.alias === selected) ?? models[0];
+  const active = model && status?.jobs.some(job => job.alias === model.alias && job.state === "running" && ["install", "start"].includes(job.kind));
+  const preparing = active || (model && ["queued", "installing", "starting"].includes(model.phase));
   return <section className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-4">
-      <div className="flex gap-1" aria-label="工作台類型">{modes.map(m => <Button key={m.id} variant={mode === m.id ? "secondary" : "ghost"} onClick={() => setMode(m.id)} aria-pressed={mode === m.id}>{m.label}</Button>)}</div>
-      {model && <NativeSelect aria-label="使用的模型" value={model.alias} onChange={e => setSelected(e.target.value)} className="max-w-full">{models.map(d => <NativeSelectOption key={d.alias} value={d.alias}>{d.title}</NativeSelectOption>)}</NativeSelect>}
+      <div className="flex gap-1" aria-label="工作台類型">{modes.map(m => <Button key={m.id} variant={mode === m.id ? "secondary" : "ghost"} onClick={() => setSelection({ request, mode: m.id, selected: "" })} aria-pressed={mode === m.id}>{m.label}</Button>)}</div>
+      {model && <NativeSelect aria-label="使用的模型" value={model.alias} onChange={e => setSelection({ request, mode, selected: e.target.value })} className="max-w-full">{models.map(d => <NativeSelectOption key={d.alias} value={d.alias}>{d.title}{!d.ready ? ` · ${phaseLabels[d.phase] ?? "準備中"}` : ""}</NativeSelectOption>)}</NativeSelect>}
     </div>
+    {model && !model.ready && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/40 p-4 text-sm" role="status"><p>{preparing ? "模型準備中，可以先輸入內容，就緒後即可送出。" : "模型尚未啟動，輸入內容會保留。"}</p>{!preparing && <Button size="sm" variant="outline" onClick={onModels}>前往模型</Button>}</div>}
     {!model ? <div className="rounded-xl border border-dashed px-5 py-16 text-center"><h2 className="text-2xl font-medium">準備好就能開始</h2><p className="mt-3 text-sm text-muted-foreground">先啟動支援{modes.find(m => m.id === mode)?.label}的模型。</p><Button className="mt-6" variant="outline" onClick={onStore}>前往商店</Button></div> : mode === "chat" ? <Chat key={model.alias} model={model} /> : <Generator key={`${mode}-${model.alias}`} mode={mode} model={model} jobs={status?.jobs ?? []} onRefresh={onRefresh} />}
   </section>;
 }
 
 type Message = { role: "user" | "assistant"; text: string; image?: string; reasoning?: string };
 
-function Chat({ model }: { model: Deployment }) {
+function Chat({ model }: { model: WorkspaceModel }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [prompt, setPrompt] = useState("");
   const [reference, setReference] = useState("");
@@ -49,7 +46,7 @@ function Chat({ model }: { model: Deployment }) {
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [messages]);
 
   async function submit() {
-    if (!prompt.trim() || busy) return;
+    if (!model.ready || !prompt.trim() || busy) return;
     const history: Message[] = [...messages, { role: "user", text: prompt.trim(), image: reference || undefined }];
     setMessages([...history, { role: "assistant", text: "" }]);
     setPrompt(""); setReference(""); setBusy(true); setError("");
@@ -98,12 +95,12 @@ function Chat({ model }: { model: Deployment }) {
     <form onSubmit={e => { e.preventDefault(); void submit(); }} className="space-y-3 rounded-xl border p-3">
       {reference && <div className="flex items-center gap-3"><Image src={reference} alt="待送出的圖片" width={64} height={64} unoptimized className="size-16 rounded-lg object-cover" /><Button variant="ghost" size="icon-sm" aria-label="移除圖片" onClick={() => setReference("")}><X /></Button></div>}
       <Textarea aria-label="訊息" placeholder="輸入訊息…" value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }} rows={3} disabled={busy} className="resize-none border-0 shadow-none focus-visible:ring-0" />
-      <div className="flex items-center justify-between gap-3">{model.capabilities.includes("vision") ? <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"><ImagePlus className="size-4" />附加圖片<input type="file" accept="image/png,image/jpeg" className="sr-only" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if (file) void fileDataURL(file).then(setReference).catch(e => setError(errorMessage(e))); e.target.value = ""; }} /></label> : <span className="text-xs text-muted-foreground">Shift + Enter 換行</span>}{busy ? <Button type="button" size="sm" variant="outline" onClick={() => controller.current?.abort()}><Square />停止顯示</Button> : <Button type="submit" size="icon" disabled={!prompt.trim()} aria-label="送出訊息"><ArrowUp /></Button>}</div>
+      <div className="flex items-center justify-between gap-3">{model.capabilities.includes("vision") ? <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"><ImagePlus className="size-4" />附加圖片<input type="file" accept="image/png,image/jpeg" className="sr-only" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if (file) void fileDataURL(file).then(setReference).catch(e => setError(errorMessage(e))); e.target.value = ""; }} /></label> : <span className="text-xs text-muted-foreground">Shift + Enter 換行</span>}{busy ? <Button type="button" size="sm" variant="outline" onClick={() => controller.current?.abort()}><Square />停止顯示</Button> : <Button type="submit" size="icon" disabled={!model.ready || !prompt.trim()} aria-label={model.ready ? "送出訊息" : "等待模型就緒"}><ArrowUp /></Button>}</div>
     </form>
   </div>;
 }
 
-function Generator({ mode, model, jobs, onRefresh }: { mode: Exclude<Mode, "chat">; model: Deployment; jobs: Job[]; onRefresh: () => Promise<void> }) {
+function Generator({ mode, model, jobs, onRefresh }: { mode: Exclude<Mode, "chat">; model: WorkspaceModel; jobs: Job[]; onRefresh: () => Promise<void> }) {
   const [prompt, setPrompt] = useState("");
   const [reference, setReference] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -123,6 +120,7 @@ function Generator({ mode, model, jobs, onRefresh }: { mode: Exclude<Mode, "chat
   const transcript = typeof result?.text === "string" ? result.text : typeof result?.rttm === "string" ? result.rttm : undefined;
 
   async function submit() {
+    if (!model.ready || processing) return;
     setBusy(true); setError("");
     try {
       let response: Job;
@@ -148,7 +146,7 @@ function Generator({ mode, model, jobs, onRefresh }: { mode: Exclude<Mode, "chat
         <div className="grid grid-cols-2 gap-4">{mode === "image" ? <label className="space-y-2 text-sm"><span>尺寸</span><NativeSelect value={size} onChange={e => setSize(Number(e.target.value))}>{[256, 384, 512].map(n => <NativeSelectOption key={n} value={n}>{n} × {n}</NativeSelectOption>)}</NativeSelect></label> : <label className="space-y-2 text-sm"><span>長度，秒</span><Input type="number" min={0.5} max={30} step={0.5} value={duration} onChange={e => setDuration(Number(e.target.value))} /></label>}<label className="space-y-2 text-sm"><span>種子，選填</span><Input type="number" min={0} max={2147483647} step={1} placeholder="隨機" value={seed} onChange={e => setSeed(e.target.value)} /></label></div>
       </>}
       {error && <p role="alert" className="text-sm">{error}</p>}
-      <Button type="submit" disabled={processing || (isInput ? !file : !prompt.trim())} className="w-full">{processing ? <><LoaderCircle className="animate-spin" />處理中</> : isInput ? "開始處理" : "開始生成"}</Button>
+      <Button type="submit" disabled={!model.ready || processing || (isInput ? !file : !prompt.trim())} className="w-full">{!model.ready ? "等待模型就緒" : processing ? <><LoaderCircle className="motion-safe:animate-spin" />處理中</> : isInput ? "開始處理" : "開始生成"}</Button>
       {job?.state === "running" && <Button type="button" variant="ghost" className="w-full" onClick={() => void api(`jobs/${job.job_id}`, { method: "DELETE" }).then(onRefresh).catch(e => setError(errorMessage(e)))}>取消，等待目前運算結束</Button>}
     </form>
     <div className="flex min-h-80 flex-col items-center justify-center gap-4 rounded-xl border p-5" aria-live="polite">

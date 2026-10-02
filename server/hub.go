@@ -30,7 +30,7 @@ func (a *App) hub(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, errors.New("invalid Hub category, search or cursor"))
 		return
 	}
-	params := url.Values{"limit": {"24"}, "sort": {"downloads"}, "direction": {"-1"}, "full": {"true"}}
+	params := url.Values{"limit": {"24"}, "sort": {"downloads"}, "direction": {"-1"}, "full": {"true"}, "config": {"true"}}
 	if scope == "runtime" {
 		if nativeBackend() {
 			if category == "image" || category == "audio" {
@@ -88,10 +88,14 @@ func (a *App) hub(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	models := make([]map[string]any, 0, len(rows))
+	popularity := map[string]int64{}
 	for _, row := range rows {
 		id, _ := row["id"].(string)
 		if id == "" {
 			continue
+		}
+		if downloads, ok := row["downloads"].(float64); ok && downloads >= 0 && downloads <= 1e15 {
+			popularity[id] = int64(downloads)
 		}
 		ids := []string{}
 		for _, recipe := range a.manager.catalog.all() {
@@ -103,7 +107,12 @@ func (a *App) hub(w http.ResponseWriter, r *http.Request) {
 		if a.scanner != nil {
 			check = a.scanner.result(id)
 		}
-		models = append(models, map[string]any{"check": check, "id": id, "pipeline_tag": row["pipeline_tag"], "downloads": row["downloads"], "likes": row["likes"], "gated": row["gated"], "recipe_ids": ids, "source_url": "https://huggingface.co/" + id})
+		compatibility := ""
+		if len(ids) == 0 {
+			compatibility = hubCompatibilityCode(row, nativeBackend())
+		}
+		models = append(models, map[string]any{"compatibility_code": compatibility, "check": check, "id": id, "pipeline_tag": row["pipeline_tag"], "downloads": row["downloads"], "likes": row["likes"], "gated": row["gated"], "recipe_ids": ids, "source_url": "https://huggingface.co/" + id})
 	}
+	_ = a.manager.catalog.updateDownloads(popularity)
 	jsonReply(w, 200, map[string]any{"models": models, "next_cursor": next})
 }

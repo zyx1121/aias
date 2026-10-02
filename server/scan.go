@@ -66,7 +66,11 @@ func scanFeeds(intel bool) []scanFeed {
 	if intel {
 		return []scanFeed{{Author: "OpenVINO"}}
 	}
-	feeds := []scanFeed{{Filter: "text-generation"}, {Filter: "text-to-image"}, {Filter: "automatic-speech-recognition"}}
+	feeds := []scanFeed{}
+	for _, author := range officialPublishers {
+		feeds = append(feeds, scanFeed{Author: author})
+	}
+	feeds = append(feeds, scanFeed{Filter: "text-generation"}, scanFeed{Filter: "text-to-image"}, scanFeed{Filter: "automatic-speech-recognition"})
 	// Small checkpoints and their fine-tunes are useful on consumer hardware.
 	// Every result still goes through the same immutable artifact validation.
 	for _, q := range []string{"0.5B", "0.6B", "1.5B", "1.7B", "3B", "4B", "SmolLM2", "Llama-3.2-1B", "Llama-3.2-3B", "Phi-3-mini", "7B-AWQ", "7B-GPTQ"} {
@@ -96,6 +100,23 @@ func newCatalogScanner(ctx context.Context, a *App, intel bool) (*CatalogScanner
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
+	}
+	if !intel && (s.state.State == "idle" || s.state.State == "completed") {
+		// Add official feeds to saved scans without losing existing cursors.
+		var priority []scanFeed
+		for _, author := range officialPublishers {
+			found := false
+			for _, feed := range s.state.Feeds {
+				found = found || feed.Author == author
+			}
+			if !found && len(priority)+len(s.state.Feeds) < 30 {
+				priority = append(priority, scanFeed{Author: author})
+			}
+		}
+		if len(priority) > 0 {
+			s.state.Feeds = append(priority, s.state.Feeds...)
+			s.state.Feed = 0
+		}
 	}
 	return s, nil
 }
@@ -413,10 +434,11 @@ func (s *CatalogScanner) page(ctx context.Context, feed scanFeed) ([]string, str
 		params.Set("cursor", feed.Cursor)
 	}
 	var rows []struct {
-		ID       string `json:"id"`
-		Library  string `json:"library_name"`
-		Pipeline string `json:"pipeline_tag"`
-		Config   struct {
+		Downloads int64  `json:"downloads"`
+		ID        string `json:"id"`
+		Library   string `json:"library_name"`
+		Pipeline  string `json:"pipeline_tag"`
+		Config    struct {
 			Architectures []string `json:"architectures"`
 		} `json:"config"`
 		Siblings []struct {
@@ -453,10 +475,12 @@ func (s *CatalogScanner) page(ctx context.Context, feed scanFeed) ([]string, str
 		return nil
 	})
 	ids := []string{}
+	popularity := map[string]int64{}
 	for _, row := range rows {
 		if !repoPattern.MatchString(row.ID) {
 			continue
 		}
+		popularity[row.ID] = row.Downloads
 		if !s.intel {
 			if row.Library == "mlx" || row.Library == "peft" || row.Library == "gguf" {
 				continue
@@ -477,6 +501,7 @@ func (s *CatalogScanner) page(ctx context.Context, feed scanFeed) ([]string, str
 		}
 		ids = append(ids, row.ID)
 	}
+	_ = s.app.manager.catalog.updateDownloads(popularity)
 	return ids, next, err
 }
 

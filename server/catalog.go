@@ -61,13 +61,24 @@ func hasCapability(r Recipe, capability string) bool {
 
 // Each node owns its resolved catalog. Immutable revisions survive restarts.
 type Catalog struct {
-	mu      sync.RWMutex
-	path    string
-	entries map[string]Recipe
+	mu         sync.RWMutex
+	path       string
+	entries    map[string]Recipe
+	popularity map[string]int64
 }
 
 func newCatalog(dir string, intel bool) (*Catalog, error) {
-	c := &Catalog{path: filepath.Join(dir, "recipes.json"), entries: map[string]Recipe{}}
+	c := &Catalog{path: filepath.Join(dir, "recipes.json"), entries: map[string]Recipe{}, popularity: map[string]int64{}}
+	if data, err := os.ReadFile(filepath.Join(dir, "catalog-popularity.json")); err == nil && len(data) <= 2<<20 {
+		var saved map[string]int64
+		if json.Unmarshal(data, &saved) == nil {
+			for repo, downloads := range saved {
+				if repoPattern.MatchString(repo) && downloads >= 0 {
+					c.popularity[repo] = downloads
+				}
+			}
+		}
+	}
 	seeds := recipes
 	if intel {
 		seeds = intelRecipes
@@ -145,6 +156,48 @@ func (c *Catalog) add(r Recipe) error {
 	return nil
 }
 func (m *Manager) recipeByID(id string) (Recipe, bool) { return m.catalog.get(id) }
+
+func (c *Catalog) downloads() map[string]int64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	result := make(map[string]int64, len(c.popularity))
+	for repo, downloads := range c.popularity {
+		result[repo] = downloads
+	}
+	return result
+}
+
+// Popularity is mutable browsing metadata, separate from pinned recipes.
+func (c *Catalog) updateDownloads(values map[string]int64) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.popularity == nil {
+		c.popularity = map[string]int64{}
+	}
+	known := map[string]bool{}
+	for _, recipe := range c.entries {
+		known[recipe.HFRepo] = true
+	}
+	changed := false
+	for repo, downloads := range values {
+		if previous, exists := c.popularity[repo]; known[repo] && downloads >= 0 && (!exists || previous != downloads) {
+			c.popularity[repo] = downloads
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	data, err := json.Marshal(c.popularity)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(filepath.Dir(c.path), "catalog-popularity.json")
+	if err = os.WriteFile(path+".tmp", data, 0600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
 
 var intelRecipes = []Recipe{
 	{"qwen3", "Qwen3 0.6B", "openvino", "OpenVINO/Qwen3-0.6B-int4-ov", "OpenVINO/Qwen3-0.6B-int4-ov", "f864c6106efb6c7f7b4ef274a78a98e37210dddd", []string{"chat"}, 0, 3072, 4096, 2048, "Apache-2.0", "INT4 chat on Intel Arc using OpenVINO.", "experimental"},

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 const source = readFileSync(new URL("./catalog-order.ts", import.meta.url), "utf8");
 const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
-const { orderRecipes, orderHubModels, hubCompatibility, hubCandidates } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+const { orderRecipes, orderHubModels, hubCompatibility, hubCandidates, compatibilityMessage } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 
 const recipe = (id, memory=3000) => ({ id, title: id, hf_repo: `publisher/${id}`, engine: "vllm", vram_mib: memory, ram_mib: memory, maturity: "experimental" });
 test("running and usable models precede models needing memory or a different machine", () => {
@@ -17,15 +17,38 @@ test("running and usable models precede models needing memory or a different mac
   assert.ok(orderRecipes(recipes, status).findIndex(r => r.id === "room") < 5);
 });
 
+test("official publishers and download counts rank within hardware availability groups", () => {
+  const items = [
+    { ...recipe("community"), hf_repo:"community/model", downloads:9000000 },
+    { ...recipe("small"), hf_repo:"Qwen/small", downloads:1000 },
+    { ...recipe("popular"), hf_repo:"microsoft/Phi", downloads:5000 },
+    { ...recipe("oversize"), hf_repo:"nvidia/large", downloads:50000000 },
+    { ...recipe("ready"), hf_repo:"community/ready", downloads:1 },
+  ];
+  const status = { deployments:[], availability:{community:"fits",small:"fits",popular:"fits",oversize:"too-large",ready:"ready"} };
+  assert.deepEqual(orderRecipes(items,status).map(r=>r.id),["ready","popular","small","community","oversize"]);
+  const rows = items.map(r=>({id:r.hf_repo,downloads:r.downloads,pipeline_tag:"text-generation"}));
+  assert.deepEqual(orderHubModels(rows,items,status).map(r=>r.id),["community/ready","microsoft/Phi","Qwen/small","community/model","nvidia/large"]);
+  assert.equal(orderHubModels([{id:"Qwen-community/fake",downloads:9999},{id:"Qwen/real",downloads:10}],[],null)[0].id,"Qwen/real");
+});
+
 test("unchecked formats are separate from missing engines and hardware capacity", () => {
   for (const task of [undefined, "text-generation", "automatic-speech-recognition", "text-to-image", "image-to-image"]) {
-    assert.deepEqual(hubCompatibility({id:"example/model",pipeline_tag:task}), {checkable:true,label:"尚未檢查"});
+    assert.deepEqual(hubCompatibility({id:"example/model",pipeline_tag:task}), {checkable:true,label:"相容性待確認"});
   }
   assert.equal(hubCompatibility({id:"example/embedding", pipeline_tag:"sentence-similarity"}).label,"此任務尚無共用配方");
   assert.equal(hubCompatibility({id:"Qwen/original"},true).label,"需要 OpenVINO 格式");
   assert.equal(hubCompatibility({id:"OpenVINO/model"},true).checkable,true);
   assert.equal(hubCompatibility({id:"OpenVINO/model", pipeline_tag:"text-to-image"},true).checkable,false);
   assert.equal(hubCompatibility({id:"example/private",gated:"auto"}).checkable,false);
+});
+
+test("official incompatibility is visible before installation, without exposing raw backend errors", () => {
+  const model = { id:"nvidia/model", pipeline_tag:"text-generation", compatibility_code:"requires-nvfp4" };
+  assert.deepEqual(hubCompatibility(model), {checkable:false,label:"需要 Blackwell 與 NVFP4 配方"});
+  assert.equal(compatibilityMessage("The model architecture is not supported by a shared recipe yet."),"尚未支援此模型架構");
+  assert.equal(compatibilityMessage("unexpected server traceback and arbitrary technical detail"),"相容性待確認");
+  assert.equal(hubCompatibility({id:"unknown/model", pipeline_tag:"text-generation"}).label,"相容性待確認");
 });
 
 test("candidate view handles broad HF tags and legacy Intel search without hiding curated tasks", () => {
