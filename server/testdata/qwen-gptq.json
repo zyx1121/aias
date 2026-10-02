@@ -1,0 +1,116 @@
+{
+  "metadata": {
+    "id": "Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4",
+    "sha": "4f5a0e31008e2966e8f787964bcc4e1105e03dc3",
+    "gated": false,
+    "private": false,
+    "pipeline_tag": "text-generation",
+    "cardData": {
+      "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "language": [
+        "en"
+      ],
+      "library_name": "transformers",
+      "license": "apache-2.0",
+      "license_link": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4/blob/main/LICENSE",
+      "pipeline_tag": "text-generation",
+      "tags": [
+        "chat"
+      ]
+    },
+    "safetensors": {
+      "parameters": {
+        "I32": 1310195712,
+        "F16": 233518592
+      },
+      "total": 1543714304
+    },
+    "siblings": [
+      {
+        "rfilename": ".gitattributes",
+        "blobId": "39e7ae7fd0fdd2d8e5bc370225bb1f3eb8648ac8",
+        "size": 1518
+      },
+      {
+        "rfilename": "LICENSE",
+        "blobId": "6634c8cc3133b3848ec74b9f275acaaa1ea618ab",
+        "size": 11343
+      },
+      {
+        "rfilename": "README.md",
+        "blobId": "750dc0710f58596e21aaffceb96bad0c61128544",
+        "size": 5301
+      },
+      {
+        "rfilename": "config.json",
+        "blobId": "9359d61f0c0cff8ad2ebe595e8d9b6e466eaea86",
+        "size": 1259
+      },
+      {
+        "rfilename": "generation_config.json",
+        "blobId": "93ae5cd24a811a897fc22022f13d85cabb90d7d6",
+        "size": 242
+      },
+      {
+        "rfilename": "merges.txt",
+        "blobId": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7",
+        "size": 1671853
+      },
+      {
+        "rfilename": "model.safetensors",
+        "blobId": "6432446bbab775d7be18086df07e2cc7fbb8967d",
+        "size": 1149862960,
+        "lfs": {
+          "sha256": "8917a0c73051fd3d1c41d4e1584a6283d0bf1282bf6bbbff1f1ebf01f4cf216b",
+          "size": 1149862960,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "tokenizer.json",
+        "blobId": "450c878a19e58fd31cdd5f99d9fea007e0d29771",
+        "size": 7031645
+      },
+      {
+        "rfilename": "tokenizer_config.json",
+        "blobId": "07bfe0640cb5a0037f9322287fbfc682806cf672",
+        "size": 7305
+      },
+      {
+        "rfilename": "vocab.json",
+        "blobId": "4783fe10ac3adce15ac8f358ef5462739852c569",
+        "size": 2776833
+      }
+    ]
+  },
+  "config": {
+    "architectures": [
+      "Qwen2ForCausalLM"
+    ],
+    "quantization_config": {
+      "batch_size": 1,
+      "bits": 4,
+      "block_name_to_quantize": null,
+      "cache_block_outputs": true,
+      "damp_percent": 0.01,
+      "dataset": null,
+      "desc_act": false,
+      "exllama_config": {
+        "version": 1
+      },
+      "group_size": 128,
+      "max_input_length": null,
+      "model_seqlen": null,
+      "module_name_preceding_first_block": null,
+      "modules_in_block_to_quantize": null,
+      "pad_token_id": null,
+      "quant_method": "gptq",
+      "sym": true,
+      "tokenizer": null,
+      "true_sequential": true,
+      "use_cuda_fp16": false,
+      "use_exllama": true
+    },
+    "max_position_embeddings": 32768
+  }
+}

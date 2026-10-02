@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 const source = readFileSync(new URL("./catalog-order.ts", import.meta.url), "utf8");
 const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
-const { orderRecipes, orderHubModels } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+const { orderRecipes, orderHubModels, hubCompatibility, hubCandidates } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 
 const recipe = (id, memory=3000) => ({ id, title: id, hf_repo: `publisher/${id}`, engine: "vllm", vram_mib: memory, ram_mib: memory, maturity: "experimental" });
 test("running and usable models precede models needing memory or a different machine", () => {
@@ -15,6 +15,24 @@ test("running and usable models precede models needing memory or a different mac
   assert.equal(recipes[0].id, "large");
   status.availability.room = "fits";
   assert.ok(orderRecipes(recipes, status).findIndex(r => r.id === "room") < 5);
+});
+
+test("unchecked formats are separate from missing engines and hardware capacity", () => {
+  for (const task of [undefined, "text-generation", "automatic-speech-recognition", "text-to-image", "image-to-image"]) {
+    assert.deepEqual(hubCompatibility({id:"example/model",pipeline_tag:task}), {checkable:true,label:"尚未檢查"});
+  }
+  assert.equal(hubCompatibility({id:"example/embedding", pipeline_tag:"sentence-similarity"}).label,"此任務尚無共用配方");
+  assert.equal(hubCompatibility({id:"Qwen/original"},true).label,"需要 OpenVINO 格式");
+  assert.equal(hubCompatibility({id:"OpenVINO/model"},true).checkable,true);
+  assert.equal(hubCompatibility({id:"OpenVINO/model", pipeline_tag:"text-to-image"},true).checkable,false);
+  assert.equal(hubCompatibility({id:"example/private",gated:"auto"}).checkable,false);
+});
+
+test("candidate view handles broad HF tags and legacy Intel search without hiding curated tasks", () => {
+  const models = [{id:"embedding",pipeline_tag:"feature-extraction"}, {id:"publisher/vision",pipeline_tag:"image-text-to-text"}, {id:"Qwen/new",pipeline_tag:"text-generation"}, {id:"OpenVINO/new"}, {id:"gated",gated:true}];
+  assert.deepEqual(hubCandidates(models,[recipe("vision")]).map(m=>m.id),["publisher/vision","Qwen/new","OpenVINO/new"]);
+  assert.deepEqual(hubCandidates(models,[],true).map(m=>m.id),["OpenVINO/new"]);
+  assert.equal(models.length,5);
 });
 test("known HF recipes rise across loaded pages without losing or duplicating results", () => {
   const models = [

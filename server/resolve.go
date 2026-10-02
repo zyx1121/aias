@@ -61,10 +61,13 @@ func validResolvedRecipe(r Recipe, intel bool) bool {
 	if !repoPattern.MatchString(r.HFRepo) || r.Model != r.HFRepo || r.ID != resolvedID(r.HFRepo) || !revisionPattern.MatchString(r.Revision) {
 		return false
 	}
-	if r.RAM < 1024 || r.RAM > 1<<20 || r.Disk < 1024 || r.Disk > 1<<22 || r.VRAM < 0 || r.VRAM > 1<<20 || r.Context < 1 || r.Context > 4096 {
+	if r.RAM < 1024 || r.RAM > 1<<20 || r.Disk < 1024 || r.Disk > 1<<22 || r.VRAM < 0 || r.VRAM > 1<<20 || r.Context < 0 || r.Context > 4096 {
 		return false
 	}
-	return (intel && r.Engine == "openvino" && strings.HasPrefix(r.HFRepo, "OpenVINO/") && hasCapability(r, "chat")) || (!intel && r.Engine == "vllm")
+	if !intel && r.Engine == "image" {
+		return r.Context == 0 && hasCapability(r, "text-to-image") && hasCapability(r, "image-to-image")
+	}
+	return r.Context > 0 && ((intel && r.Engine == "openvino" && strings.HasPrefix(r.HFRepo, "OpenVINO/") && hasCapability(r, "chat")) || (!intel && r.Engine == "vllm"))
 }
 
 func (a *App) hubJSON(ctx context.Context, target string, out any) error {
@@ -75,7 +78,16 @@ func (a *App) hubJSON(ctx context.Context, target string, out any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return errors.New("Cannot read this public model. Gated and private models require credentials and are not supported yet.")
+		switch resp.StatusCode {
+		case 401, 403:
+			return errors.New("This model requires Hugging Face credentials or access approval.")
+		case 404:
+			return errors.New("The required model configuration was not found. This repository may use another weight format or pipeline.")
+		case 429:
+			return errors.New("Hugging Face rate limit reached. Try checking this model again later.")
+		default:
+			return errors.New("Hugging Face is temporarily unavailable. Try checking this model again later.")
+		}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20+1))
 	if err != nil || len(data) > 2<<20 || json.Unmarshal(data, out) != nil {
@@ -135,14 +147,31 @@ func buildRecipe(meta hubDetails, cfg modelConfig, intel bool) (Recipe, error) {
 		r.Disk = int((weights*2+(1<<20)-1)>>20) + 2048
 		r.Description = "Shared OpenVINO chat recipe using the Intel GPU and system memory."
 	} else {
-		if cfg.Quantization != nil {
-			return fail("This quantization format needs a separate reviewed recipe. Choose the original safetensors model.")
-		}
 		if weights == 0 || meta.Safetensors.Total <= 0 || meta.Safetensors.Total > 500_000_000_000 {
 			return fail("A complete safetensors model is required; GGUF, adapters, and pickle weights need other runtimes.")
 		}
-		// vLLM is forced to float16, so estimates do not depend on the source dtype.
+		// Packed safetensors parameter counts are not the original parameter count.
+		// Reserve from the actual packed bytes for supported 4-bit formats.
 		runtimeWeights := meta.Safetensors.Total * 2
+		if cfg.Quantization != nil {
+			q, ok := cfg.Quantization.(map[string]any)
+			method, _ := q["quant_method"].(string)
+			bits, _ := q["bits"].(float64)
+			group, _ := q["group_size"].(float64)
+			if !ok || !chat || (method != "awq" && method != "gptq") || bits != 4 || (group != 32 && group != 64 && group != 128) {
+				return fail("This runtime supports AWQ and GPTQ 4-bit safetensors with group size 32, 64 or 128. Other quantization formats need another recipe.")
+			}
+			if method == "awq" {
+				v, _ := q["version"].(string)
+				zeroPoint, _ := q["zero_point"].(bool)
+				if !strings.EqualFold(v, "gemm") || !zeroPoint {
+					return fail("Only AWQ GEMM with zero points is supported by this recipe.")
+				}
+			} else if format, _ := q["checkpoint_format"].(string); format != "" && format != "gptq" {
+				return fail("This GPTQ checkpoint format needs a different runtime.")
+			}
+			runtimeWeights = weights
+		}
 		if runtimeWeights > weights {
 			weights = runtimeWeights
 		}
@@ -150,7 +179,7 @@ func buildRecipe(meta hubDetails, cfg modelConfig, intel bool) (Recipe, error) {
 		r.VRAM = int((runtimeWeights*12/10+(1<<20)-1)>>20) + 2048
 		r.RAM = int((runtimeWeights+(1<<20)-1)>>20) + 3072
 		r.Disk = int((weights*2+(1<<20)-1)>>20) + 45000
-		r.Description = "Shared vLLM recipe with a pinned revision, bounded context, and safetensors weights."
+		r.Description = "Shared vLLM recipe with a pinned revision and bounded context. Supports float16, AWQ and GPTQ 4-bit safetensors."
 		if whisper {
 			r.Capabilities = []string{"transcription"}
 			r.Context = 448
@@ -189,12 +218,26 @@ func (a *App) resolveHub(w http.ResponseWriter, req *http.Request) {
 		apiError(w, 400, errors.New("invalid model identity or revision"))
 		return
 	}
-	var cfg modelConfig
-	if err := a.hubJSON(req.Context(), "https://huggingface.co/"+body.Repo+"/resolve/"+url.PathEscape(meta.SHA)+"/config.json", &cfg); err != nil {
-		apiError(w, 422, err)
-		return
+	base := "https://huggingface.co/" + body.Repo + "/resolve/" + url.PathEscape(meta.SHA) + "/"
+	var r Recipe
+	var err error
+	imageModel := false
+	for _, file := range meta.Siblings {
+		if file.Name == "model_index.json" {
+			imageModel = true
+		}
 	}
-	r, err := buildRecipe(meta, cfg, nativeBackend())
+	if imageModel {
+		var index map[string]json.RawMessage
+		if err = a.hubJSON(req.Context(), base+"model_index.json", &index); err == nil {
+			r, err = buildImageRecipe(meta, index, nativeBackend())
+		}
+	} else {
+		var cfg modelConfig
+		if err = a.hubJSON(req.Context(), base+"config.json", &cfg); err == nil {
+			r, err = buildRecipe(meta, cfg, nativeBackend())
+		}
+	}
 	if err != nil {
 		apiError(w, 422, err)
 		return

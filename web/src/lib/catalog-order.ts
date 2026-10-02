@@ -22,7 +22,20 @@ export function orderHubModels(models: HubModel[], recipes: Recipe[], status: St
     const recipe = byRepo.get(model.id);
     if (recipe) return recipeRank(recipe, status);
     if (model.gated) return 6;
-    return ["", "text-generation", "conversational", "automatic-speech-recognition"].includes(model.pipeline_tag || "") ? 4 : 5;
+    return hubCompatibility(model, status?.gpu?.backend === "openvino").checkable ? 4 : 5;
   };
   return [...models].sort((a, b) => rank(a) - rank(b));
+}
+
+export function hubCompatibility(model: HubModel, intel = false): { checkable: boolean; label: string } {
+  if (model.gated) return { checkable: false, label: "需先取得模型授權" };
+  if (intel && !model.id.startsWith("OpenVINO/")) return { checkable: false, label: "需要 OpenVINO 格式" };
+  const tasks = intel ? ["", "text-generation", "conversational"] : ["", "text-generation", "conversational", "automatic-speech-recognition", "text-to-image", "image-to-image"];
+  if (tasks.includes(model.pipeline_tag || "")) return { checkable: true, label: "尚未檢查" };
+  return { checkable: false, label: "此任務尚無共用配方" };
+}
+
+export function hubCandidates(models: HubModel[], recipes: Recipe[], intel = false): HubModel[] {
+  const known = new Set(recipes.map(recipe => recipe.hf_repo));
+  return models.filter(model => known.has(model.id) || hubCompatibility(model, intel).checkable);
 }

@@ -1,0 +1,100 @@
+{
+  "metadata": {
+    "id": "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
+    "sha": "3ecffa0ceb27851800f45519bab9c457a04405e1",
+    "gated": false,
+    "private": false,
+    "pipeline_tag": "text-generation",
+    "cardData": {
+      "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "language": [
+        "en"
+      ],
+      "library_name": "transformers",
+      "license": "apache-2.0",
+      "license_link": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-AWQ/blob/main/LICENSE",
+      "pipeline_tag": "text-generation",
+      "tags": [
+        "chat"
+      ]
+    },
+    "safetensors": {
+      "parameters": {
+        "I32": 1310195712,
+        "F16": 466892288
+      },
+      "total": 1777088000
+    },
+    "siblings": [
+      {
+        "rfilename": ".gitattributes",
+        "blobId": "39e7ae7fd0fdd2d8e5bc370225bb1f3eb8648ac8",
+        "size": 1518
+      },
+      {
+        "rfilename": "LICENSE",
+        "blobId": "6634c8cc3133b3848ec74b9f275acaaa1ea618ab",
+        "size": 11343
+      },
+      {
+        "rfilename": "README.md",
+        "blobId": "21e08df7674b24d0c8bc4f661484da173b634aa3",
+        "size": 5278
+      },
+      {
+        "rfilename": "config.json",
+        "blobId": "fcae4c7e039ed6d84871b0cea7c21234fc489913",
+        "size": 838
+      },
+      {
+        "rfilename": "generation_config.json",
+        "blobId": "a292a8d0fc7af5ca21dcad00162cb4eb0a1b331d",
+        "size": 242
+      },
+      {
+        "rfilename": "merges.txt",
+        "blobId": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+        "size": 1671839
+      },
+      {
+        "rfilename": "model.safetensors",
+        "blobId": "29bc7b6b4bb372e31518594155b0720c28cf858c",
+        "size": 1614553840,
+        "lfs": {
+          "sha256": "5b29ed6f80e422c3ae7d40dc76fd8983501bbd7489cf84a72a5c5fe20bcf2813",
+          "size": 1614553840,
+          "pointerSize": 135
+        }
+      },
+      {
+        "rfilename": "tokenizer.json",
+        "blobId": "443909a61d429dff23010e5bddd28ff530edda00",
+        "size": 7031645
+      },
+      {
+        "rfilename": "tokenizer_config.json",
+        "blobId": "07bfe0640cb5a0037f9322287fbfc682806cf672",
+        "size": 7305
+      },
+      {
+        "rfilename": "vocab.json",
+        "blobId": "4783fe10ac3adce15ac8f358ef5462739852c569",
+        "size": 2776833
+      }
+    ]
+  },
+  "config": {
+    "architectures": [
+      "Qwen2ForCausalLM"
+    ],
+    "quantization_config": {
+      "bits": 4,
+      "group_size": 128,
+      "modules_to_not_convert": null,
+      "quant_method": "awq",
+      "version": "gemm",
+      "zero_point": true
+    },
+    "max_position_embeddings": 32768
+  }
+}
