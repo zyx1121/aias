@@ -1,0 +1,241 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+)
+
+type fakeDriver struct {
+	mu          sync.Mutex
+	started     []string
+	stopped     []string
+	startGate   chan struct{}
+	installGate chan struct{}
+	stopError   bool
+}
+
+func (d *fakeDriver) Stats(context.Context) (GPU, error) {
+	return GPU{"Test GPU", 10240, 1024, 9216}, nil
+}
+func (d *fakeDriver) Install(ctx context.Context, _ Recipe, _ func(string)) error {
+	if d.installGate != nil {
+		select {
+		case <-d.installGate:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+func (d *fakeDriver) Start(ctx context.Context, _ Recipe, alias string, _ func(string)) (Runtime, error) {
+	d.mu.Lock()
+	d.started = append(d.started, alias)
+	d.mu.Unlock()
+	if d.startGate != nil {
+		select {
+		case <-d.startGate:
+		case <-ctx.Done():
+			return Runtime{}, ctx.Err()
+		}
+	}
+	return Runtime{Alias: alias, URL: "http://worker"}, nil
+}
+func (d *fakeDriver) Stop(_ context.Context, r Recipe, _ Runtime) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.stopped = append(d.stopped, r.ID)
+	if d.stopError {
+		return errors.New("worker could not be stopped")
+	}
+	return nil
+}
+func (d *fakeDriver) Discover(context.Context, Recipe, string) (Runtime, bool) {
+	return Runtime{}, false
+}
+func testManager(t *testing.T, d *fakeDriver) *Manager {
+	t.Helper()
+	m, err := NewManager(t.TempDir(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.resources = func() Resources { return Resources{32768, 32768, 200000} }
+	m.restoring = false
+	m.Refresh(context.Background())
+	return m
+}
+func addDeployment(m *Manager, id, phase string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deployments[id] = &Deployment{Alias: id, RecipeID: id, Installed: true, Phase: phase}
+}
+func awaitJob(t *testing.T, m *Manager, j *Job) Job {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		value, _ := m.Job(j.ID)
+		if value.State != "running" {
+			return value
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("job did not finish")
+	return Job{}
+}
+func awaitPhase(t *testing.T, m *Manager, id, phase string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		m.mu.Lock()
+		got := m.deployments[id].Phase
+		m.mu.Unlock()
+		if got == phase {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("%s did not reach %s", id, phase)
+}
+
+func TestPlanProtectsBusyAndPinnedModels(t *testing.T) {
+	m := testManager(t, &fakeDriver{})
+	addDeployment(m, "qwen35", "ready")
+	addDeployment(m, "qwen3", "ready")
+	m.deployments["qwen35"].Pinned = true
+	_, _, release, err := m.Lease("qwen3", "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := m.Plan("sd-turbo")
+	if p.CanFit || len(p.Evict) != 0 {
+		t.Fatalf("protected models offered for eviction: %+v", p)
+	}
+	release()
+	m.Pin("qwen35", false)
+	p, _ = m.Plan("sd-turbo")
+	if p.Fits || !p.CanFit || len(p.Evict) != 2 {
+		t.Fatalf("expected both evictions: %+v", p)
+	}
+}
+
+func TestConcurrentStartsReserveBeforeWeightsLoad(t *testing.T) {
+	d := &fakeDriver{startGate: make(chan struct{})}
+	m := testManager(t, d)
+	addDeployment(m, "qwen35", "stopped")
+	addDeployment(m, "musicgen", "stopped")
+	j, err := m.Start("qwen35", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitPhase(t, m, "qwen35", "starting")
+	k, err := m.Start("musicgen", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, m, k); got.State != "error" {
+		t.Fatalf("overcommitted GPU: %+v", got)
+	}
+	close(d.startGate)
+	if got := awaitJob(t, m, j); got.State != "done" {
+		t.Fatal(got.Detail)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.started) != 1 {
+		t.Fatalf("started %v", d.started)
+	}
+}
+
+func TestConcurrentDownloadsReserveDisk(t *testing.T) {
+	d := &fakeDriver{installGate: make(chan struct{})}
+	m := testManager(t, d)
+	r, _ := recipeByID("qwen35")
+	m.resources = func() Resources { return Resources{32768, 32768, int64(r.Disk + 2048)} }
+	j, err := m.Install("qwen35", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Install("qwen3", false, false); err == nil {
+		t.Fatal("concurrent download exceeded disk budget")
+	}
+	close(d.installGate)
+	awaitJob(t, m, j)
+}
+
+func TestRAMAdmissionAppliesToStart(t *testing.T) {
+	m := testManager(t, &fakeDriver{})
+	addDeployment(m, "qwen35", "stopped")
+	m.resources = func() Resources { return Resources{4096, 4096, 200000} }
+	j, err := m.Start("qwen35", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, m, j); got.State != "error" {
+		t.Fatal("start bypassed RAM limit")
+	}
+}
+
+func TestLeasePreventsStopAndIsIdempotent(t *testing.T) {
+	m := testManager(t, &fakeDriver{})
+	addDeployment(m, "qwen3", "ready")
+	_, _, release, err := m.Lease("qwen3", "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Stop("qwen3"); err == nil {
+		t.Fatal("stopped active request")
+	}
+	release()
+	release()
+	j, err := m.Stop("qwen3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitJob(t, m, j)
+	if m.deployments["qwen3"].Active != 0 {
+		t.Fatal("release was not idempotent")
+	}
+}
+
+func TestFailedStopRetainsAllocation(t *testing.T) {
+	m := testManager(t, &fakeDriver{stopError: true})
+	addDeployment(m, "qwen35", "ready")
+	j, err := m.Stop("qwen35")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitJob(t, m, j)
+	p, _ := m.Plan("musicgen")
+	if p.CanFit || p.Reserved != 4608 {
+		t.Fatalf("lost uncertain allocation: %+v", p)
+	}
+}
+
+func TestDeploymentStateSurvivesRestart(t *testing.T) {
+	m := testManager(t, &fakeDriver{})
+	addDeployment(m, "qwen3", "ready")
+	if err := m.Pin("qwen3", true); err != nil {
+		t.Fatal(err)
+	}
+	n, err := NewManager(m.stateDir, &fakeDriver{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !n.deployments["qwen3"].Pinned || !n.deployments["qwen3"].Installed || n.deployments["qwen3"].Active != 0 {
+		t.Fatal("deployment intent was not restored")
+	}
+}
+
+func TestRestartStopsUnhealthySurvivorsBeforeAdmission(t *testing.T) {
+	d := &fakeDriver{stopError: true}
+	m := testManager(t, d)
+	addDeployment(m, "qwen35", "stopped")
+	m.deployments["qwen35"].Desired = true
+	m.Restore(context.Background())
+	p, _ := m.Plan("musicgen")
+	if p.CanFit || p.Reserved != 4608 {
+		t.Fatalf("unhealthy survivor was not reserved: %+v", p)
+	}
+}

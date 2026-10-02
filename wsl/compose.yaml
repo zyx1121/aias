@@ -6,13 +6,15 @@ name: aias
 
 # Ollama's context and KV cache type, shared with the MCP server, which sizes
 # a model's KV cache from them before it is first loaded.
-x-ollama-num-ctx: &ollama-num-ctx "32768"
+x-ollama-num-ctx: &ollama-num-ctx "4096"
 x-ollama-kv-type: &ollama-kv-type q8_0
 
 services:
   mcp:
-    build: ./mcp
-    image: aias-mcp:local
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    image: ${AIAS_IMAGE:-aias-server:0.2.0-dev.1}
     restart: unless-stopped
     # tini as PID 1 reaps decoder children that are killed after their parent.
     init: true
@@ -21,6 +23,8 @@ services:
     environment:
       NVIDIA_DRIVER_CAPABILITIES: utility
       AIAS_COMPOSE: /opt/aias/compose.yaml
+      AIAS_PUBLIC_DOMAIN: ${AIAS_PUBLIC_DOMAIN:-}
+      AIAS_HARDWARE_FILE: /host/hardware.json
       # VRAM budget = card - desktop reserve - safety margin (mcp/vram.py).
       AIAS_DESKTOP_RESERVE_MIB: ${AIAS_DESKTOP_RESERVE_MIB:-1024}
       AIAS_SAFETY_MIB: ${AIAS_SAFETY_MIB:-512}
@@ -29,6 +33,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /opt/aias:/opt/aias:ro
+      - /opt/aias/host:/host:ro
       - hf-cache:/root/.cache/huggingface
       - ollama:/ollama:ro
       # Measured model footprints, pins and which Ollama models aias loaded.
@@ -42,13 +47,14 @@ services:
     image: ollama/ollama:0.32.15
     profiles: [engine]
     gpus: all
-    ports: ["127.0.0.1:11434:11434"]
     volumes:
       - ollama:/root/.ollama
     environment:
       OLLAMA_CONTEXT_LENGTH: *ollama-num-ctx
       OLLAMA_FLASH_ATTENTION: "1"
       OLLAMA_KV_CACHE_TYPE: *ollama-kv-type
+      OLLAMA_KEEP_ALIVE: "-1"
+      OLLAMA_NUM_PARALLEL: "1"
       # aias decides what fits; Ollama must not unload models on its own count.
       OLLAMA_MAX_LOADED_MODELS: "16"
 
@@ -57,7 +63,6 @@ services:
     profiles: [engine]
     gpus: all
     ipc: host
-    ports: ["127.0.0.1:8000:8000"]
     volumes:
       - hf-cache:/root/.cache/huggingface
       - vllm-cache:/root/.cache/vllm
@@ -78,9 +83,10 @@ services:
       # engines as alone (see mcp/server.py).
       - --kv-cache-memory=${VLLM_KV_BYTES:-4294967296}
 
-  # Decodes audio for the MCP server, one `compose run` per file. It sees only
-  # its job's directory under /work, has no network, cannot write elsewhere,
-  # holds no capabilities and cannot gain any.
+  # Decodes audio for the MCP server, one `compose run` per file, writing the
+  # WAV to stdout. It reads its job's input from /work (read-only; other jobs'
+  # directories and files are not listable), can write only a 64 MB tmpfs, has
+  # no network, holds no capabilities and cannot gain any.
   decoder:
     build: ./decoder
     image: aias-decoder:local
@@ -94,7 +100,7 @@ services:
     pids_limit: 64
     tmpfs: ["/tmp:size=64m"]
     volumes:
-      - audio-work:/work
+      - audio-work:/work:ro
 
   # Speaker diarization. Built on first use (about 11 GB), not at install.
   # No published port: the MCP server calls it on the compose network.
@@ -105,6 +111,7 @@ services:
     gpus: all
     environment:
       NEMO_MODEL: ${NEMO_MODEL:-nvidia/Nemotron-3-Diarization}
+      NEMO_REVISION: ${NEMO_REVISION:-f667ed73aee57d40cc39428eb768b4fd87a0a29e}
     volumes:
       - hf-cache:/root/.cache/huggingface
       - nemo-cache:/cache
@@ -118,6 +125,18 @@ services:
     gpus: all
     environment:
       AUDIO_MODEL: ${AUDIO_MODEL:-facebook/audiogen-medium}
+      AUDIO_REVISION: ${AUDIO_REVISION:-}
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+
+  image:
+    build: ./image
+    image: aias-image:0.2.0-dev.1
+    profiles: [engine]
+    gpus: all
+    environment:
+      IMAGE_MODEL: ${IMAGE_MODEL:-stabilityai/sd-turbo}
+      IMAGE_REVISION: ${IMAGE_REVISION:-b261bac6fd2cf515557d5d0707481eafa0485ec2}
     volumes:
       - hf-cache:/root/.cache/huggingface
 

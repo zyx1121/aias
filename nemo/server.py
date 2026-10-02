@@ -40,7 +40,16 @@ MODES: dict[str, dict[str, int]] = {
     "ultralow": dict(chunk_len=3, chunk_right_context=1, fifo_len=264, spkcache_len=264, spkcache_update_period=222),
 }
 
-model = SortformerEncLabelModel.from_pretrained(MODEL).eval().cuda()
+revision = os.environ.get("NEMO_REVISION")
+if revision:
+    from huggingface_hub import snapshot_download
+    source = Path(snapshot_download(MODEL, revision=revision, allow_patterns=["*.nemo"]))
+    checkpoints = list(source.glob("*.nemo"))
+    if len(checkpoints) != 1:
+        raise RuntimeError("The pinned recipe must contain exactly one NeMo checkpoint")
+    model = SortformerEncLabelModel.restore_from(str(checkpoints[0])).eval().cuda()
+else:
+    model = SortformerEncLabelModel.from_pretrained(MODEL).eval().cuda()
 # The streaming settings live on the shared model, so one request at a time.
 _LOCK = threading.Lock()
 

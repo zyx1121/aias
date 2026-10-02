@@ -11,58 +11,103 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: shellcheck wsl/bootstrap.sh decoder/decode.sh
-      - run: python3 -m py_compile mcp/server.py mcp/audio.py mcp/vram.py mcp/align.py nemo/server.py audio/server.py
+      - run: python3 -m py_compile mcp/server.py mcp/audio.py mcp/vram.py mcp/align.py nemo/server.py audio/server.py image/server.py
       - run: python3 -m unittest discover -s mcp -v
       - run: docker compose -f wsl/compose.yaml config -q
 
-  mcp:
+  go:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: docker build -t aias-mcp mcp
-      - name: Decoder decodes and refuses a file over the limit
-        run: |
-          docker build -t aias-decoder decoder
-          mkdir -p work && chmod 777 work
-          docker run --rm -v "$PWD/work:/work" --entrypoint ffmpeg aias-decoder -loglevel error -f lavfi -i sine -t 5 /work/in.flac
-          docker run --rm --network none --read-only --cap-drop ALL --user 65534:65534 -v "$PWD/work:/work" aias-decoder \
-            /work/in.flac /work/out.wav 7200 240000000 2147483648
-          test "$(stat -c %s work/out.wav)" -gt 100000
-          set +e
-          docker run --rm --network none --read-only --cap-drop ALL --user 65534:65534 -v "$PWD/work:/work" aias-decoder \
-            /work/in.flac /work/out2.wav 3 240000000 2147483648
-          test $? -eq 3
-      - run: docker run -d --name aias-mcp -p 127.0.0.1:11400:11400 aias-mcp
-      - name: Health and tool list
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.5'
+          cache: false
+      - run: go test -race ./... && go vet ./...
+        working-directory: server
+      - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -H=windowsgui' -o ../AIAS.exe .
+        working-directory: launcher
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-launcher
+          path: AIAS.exe
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm run typecheck && npm run lint && npm run build
+        working-directory: web
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -f server/Dockerfile --build-arg REVISION="$GITHUB_SHA" -t aias-server:0.2.0-dev.1 -t aias-server:sha-$GITHUB_SHA .
+      - run: docker run -d --name aias-ci -p 127.0.0.1:11400:11400 aias-server:0.2.0-dev.1
+      - name: Exercise the actual Go and Next.js image
         run: |
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11400/health && break; sleep 1; done
-          tools=$(curl -fsS http://127.0.0.1:11400/mcp \
-            -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
-            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -r '.result.tools[].name' | sort | tr '\n' ' ')
-          echo "tools: $tools"
-          test "$tools" = "diarize generate_audio job_status logs model_down model_list model_pull model_up status transcribe "
-      - name: Foreign Host header is refused
+          curl -fsS http://127.0.0.1:11400/health | jq -e '.backend == "go"'
+          curl -fsS http://127.0.0.1:11400/health | jq -e --arg revision "$GITHUB_SHA" '.revision == $revision'
+          curl -fsS http://127.0.0.1:11400/ | grep -q AIAS
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:11400/api/v1/status)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.test' http://127.0.0.1:11400/health)" = 421
+          curl -fsS http://127.0.0.1:11400/mcp -H 'Content-Type: application/json' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -e '.result.tools | map(.name) | index("generate_image") != null'
+      - name: Package the exact tested image
         run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:11400/mcp -H 'Host: evil.example' \
-            -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
-            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
-          echo "status $code"
-          test "$code" -ge 400
+          docker save aias-server:0.2.0-dev.1 aias-server:sha-$GITHUB_SHA | gzip -1 > server-image.tar.gz
+          sha256sum server-image.tar.gz > server-image.sha256
+          printf 'aias-server:sha-%s\n' "$GITHUB_SHA" > server-image-tag.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-image
+          path: |
+            server-image.tar.gz
+            server-image.sha256
+            server-image-tag.txt
       - if: failure()
-        run: docker logs aias-mcp
+        run: docker logs aias-ci
 
   installer:
+    needs: [go, web, image]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Build setup.exe
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-image
+          path: installer/payload
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-launcher
+          path: installer/payload
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build the MSI
         shell: pwsh
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
-          & $iscc installer\aias.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet tool install --global wix --version 6.0.2
+          foreach ($dir in 'scripts','wsl','decoder','nemo','audio','image') { Copy-Item $dir installer/payload -Recurse }
+          Copy-Item LICENSE installer/payload
+          ./installer/build.ps1
+      - name: Verify MSI install and removal without provisioning the CI machine
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem installer/Output/*.msi).FullName
+          $p = Start-Process msiexec -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart', '/l*v', 'msi-install.log') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content msi-install.log -Tail 80; throw "Install returned $($p.ExitCode)" }
+          if (-not (Test-Path "$env:ProgramFiles\AIAS Store\AIAS.exe")) { throw 'Missing launcher' }
+          $p = Start-Process msiexec -ArgumentList @('/x', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Uninstall returned $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: aias-setup
-          path: installer/Output/*.exe
+          name: aias-0.2.0-dev.1-msi
+          path: installer/Output/*.msi

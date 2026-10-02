@@ -1170,7 +1170,9 @@ async def _with_audio(job: Job, audio_url: str, work: Any) -> Any:
         async with asyncio.timeout(AUDIO_JOB_SECS):
             with tempfile.TemporaryDirectory(prefix=AUDIO_TMP_PREFIX, dir=WORK) as tmp:
                 job.detail = "downloading and decoding the audio"
-                wav, audio_s = await fetch_wav(audio_url, Path(tmp))
+                wav, audio_s = await fetch_wav(
+                    audio_url, Path(tmp), waiting=lambda: setattr(job, "detail", "waiting for a free decoder")
+                )
                 job.detail = f"processing {audio_s / 60:.0f} min of audio"
                 async with httpx.AsyncClient(timeout=httpx.Timeout(AUDIO_JOB_SECS, connect=10)) as client:
                     return await work(client, wav, audio_s)

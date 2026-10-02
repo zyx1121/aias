@@ -1,3 +1,5 @@
 installer/Output/
+installer/payload/
+launcher/AIAS.exe
 __pycache__/
 * 2.*
