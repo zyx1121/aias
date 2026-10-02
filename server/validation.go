@@ -8,8 +8,84 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"math"
+	"strconv"
 	"strings"
 )
+
+func validateGeneration(body map[string]any, engine string) error {
+	allowed := map[string]bool{"model": true, "prompt": true, "seed": true}
+	keys := []string{"duration_s", "cfg_coef"}
+	if engine == "image" {
+		keys = []string{"width", "height", "steps", "image", "strength", "n", "size", "response_format"}
+	}
+	for _, key := range keys {
+		allowed[key] = true
+	}
+	for key := range body {
+		if !allowed[key] {
+			return errors.New("unsupported generation parameter: " + key)
+		}
+	}
+	if engine == "image" {
+		if n, ok := body["n"]; ok && n != float64(1) {
+			return errors.New("only n=1 is supported")
+		}
+		if format, ok := body["response_format"]; ok && format != "b64_json" {
+			return errors.New("only response_format=b64_json is supported")
+		}
+		if size, ok := body["size"]; ok {
+			s, ok := size.(string)
+			if !ok {
+				return errors.New("size must be WIDTHxHEIGHT")
+			}
+			width, height, ok := strings.Cut(s, "x")
+			w, ew := strconv.Atoi(width)
+			h, eh := strconv.Atoi(height)
+			if !ok || ew != nil || eh != nil {
+				return errors.New("size must be WIDTHxHEIGHT")
+			}
+			if _, ok := body["width"]; ok {
+				return errors.New("use size or width/height")
+			}
+			if _, ok := body["height"]; ok {
+				return errors.New("use size or width/height")
+			}
+			body["width"], body["height"] = float64(w), float64(h)
+		}
+		for _, key := range []string{"width", "height"} {
+			if value, ok := body[key]; ok && value != float64(256) && value != float64(384) && value != float64(512) {
+				return errors.New(key + " must be 256, 384 or 512")
+			}
+		}
+		if value, ok := body["image"]; ok {
+			s, ok := value.(string)
+			if !ok {
+				return errors.New("image must be a PNG or JPEG data URL")
+			}
+			if err := validateImageDataURL(s); err != nil {
+				return err
+			}
+		}
+		delete(body, "n")
+		delete(body, "size")
+		delete(body, "response_format")
+	}
+	for _, rule := range []struct {
+		key       string
+		low, high float64
+		integer   bool
+	}{
+		{"seed", 0, 2147483647, true}, {"steps", 1, 8, true}, {"strength", 0.25, 1, false}, {"duration_s", 0.5, 30, false}, {"cfg_coef", 0, 10, false},
+	} {
+		if value, exists := body[rule.key]; exists {
+			n, ok := value.(float64)
+			if !ok || math.IsNaN(n) || math.IsInf(n, 0) || n < rule.low || n > rule.high || (rule.integer && math.Trunc(n) != n) {
+				return errors.New("invalid or out-of-range " + rule.key)
+			}
+		}
+	}
+	return nil
+}
 
 func validateChatOptions(body map[string]any, recipe Recipe) error {
 	allowed := map[string]bool{"model": true, "messages": true, "stream": true, "max_tokens": true, "temperature": true, "top_p": true, "seed": true, "stop": true, "stream_options": true, "reasoning_effort": true}

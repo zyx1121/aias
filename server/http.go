@@ -62,7 +62,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/health" {
-		jsonReply(w, 200, map[string]any{"ok": true, "version": version, "backend": "go"})
+		jsonReply(w, 200, map[string]any{"ok": true, "version": version, "revision": revision, "backend": "go"})
 		return
 	}
 	if r.URL.Path == "/openapi.json" && r.Method == "GET" {
@@ -242,6 +242,8 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		a.file(w, r, strings.TrimPrefix(path, "files/"))
 	case path == "api-key" && r.Method == "GET":
 		jsonReply(w, 200, map[string]string{"key": a.auth.Inference})
+	case path == "admin-key" && r.Method == "GET":
+		jsonReply(w, 200, map[string]string{"key": a.auth.Admin})
 	default:
 		apiError(w, 404, errors.New("API route not found"))
 	}

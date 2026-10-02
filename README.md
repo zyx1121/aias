@@ -32,7 +32,7 @@ GET /health
 
 ## Deploy
 
-Download `aias-0.2.0-dev.1-x64.msi` from the [CI artifacts](https://github.com/zyx1121/aias/actions). This development build is unsigned. It targets an administrator account on Windows 11 x64 with an NVIDIA GPU, a current Windows driver, WSL 2, and sufficient disk space for the selected recipes.
+Download `aias-0.2.0-dev.1-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.2.0-dev.1). This development build is unsigned. It targets an administrator account on Windows 11 x64 with an NVIDIA GPU, a current Windows driver, WSL 2, and sufficient disk space for the selected recipes.
 
 Run the MSI. Its launcher requests elevation and inspects hardware, provisions the dedicated `aias` WSL distro, and starts the Go service and static Next.js app. If WSL needs a restart, setup registers a continuation task for the installing user. Open **AIAS** from the Start menu to continue setup or sign into the local store.
 
@@ -53,7 +53,7 @@ Public access requires a TLS gateway and an explicit node domain. See [network s
 
 1. Open AIAS, choose a supported recipe, and inspect its resource plan. Confirm the listed evictions only when you want those models stopped.
 2. Select a ready model in **Workspace**. Its capabilities determine whether chat, image, or audio controls appear.
-3. Reveal the inference key in the key dialog when calling models from another application. This key cannot install, stop, or pin models.
+3. The key dialog provides an inference key for applications and an administrator key for signing into the public store from another browser. Keep the administrator key private. Reveal the inference key in the key dialog when calling models from another application. This key cannot install, stop, or pin models.
 
 ```sh
 curl https://qwen35.nvidia.aias.zyx.tw/v1/chat/completions \
@@ -90,7 +90,7 @@ Set node configuration in `/opt/aias/.env` inside WSL. Keep keys and model state
 | `AIAS_AUDIO_WORK` | Shared bounded audio decoding workspace | `/work` |
 | `AIAS_OUT` | Generated output | `/out` |
 
-The scheduler reserves 1,024 MiB for the desktop and 512 MiB as a safety margin. Recipe estimates include runtime memory and bounded context. Disk admission uses the smaller of WSL free space and the Windows volume containing its VHDX. Intel, NPU, and CPU backends are reported as unavailable until implemented and validated.
+The scheduler reserves 1,024 MiB for the desktop and 512 MiB as a safety margin. Recipe estimates include runtime memory and bounded context. Disk estimates conservatively include fresh engine downloads, unpacking and weights; shared caches can reduce actual usage. Disk admission uses the smaller of WSL free space and the Windows volume containing its VHDX. Intel, NPU, and CPU backends are reported as unavailable until implemented and validated.
 
 ## How it works
 
@@ -126,6 +126,7 @@ See [validation notes](docs/validation.md) for measured results and remaining ch
 ## Limitations
 
 - This is a single-owner development release, not a multi-tenant public inference service.
+- The Ollama recipe uses an upstream mutable model tag; its resolved weight digest is not yet recorded. Hugging Face recipe revisions are pinned.
 - Only reviewed recipes and one NVIDIA GPU are admitted. Hardware inventory does not imply an Intel or NPU runtime is available.
 - Deployment intent persists. Jobs and chat history do not survive a service restart; surviving workers are stopped and desired models are readmitted on startup.
 - Cancelling generation retains its resource lease until bounded worker execution finishes. Chat's stop control stops display while the server drains the response.

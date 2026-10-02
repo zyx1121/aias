@@ -9,7 +9,8 @@ FROM golang:1.26.5-bookworm AS build
 WORKDIR /src
 COPY server/ ./
 ARG VERSION=0.2.0-dev.1
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /aias-server .
+ARG REVISION=development
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.revision=${REVISION}" -o /aias-server .
 
 FROM docker:29-cli AS docker
 FROM debian:trixie-slim

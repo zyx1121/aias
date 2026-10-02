@@ -1,26 +1,29 @@
 # Development validation
 
-This document records evidence for `0.2.0-dev.1`. It does not claim validation on hardware or fresh-machine flows that were not exercised.
+This document records evidence for `0.2.0-dev.1` on king. It does not claim validation on hardware or fresh-machine flows that were not exercised.
 
-## Completed
+## Automated checks
 
-- Sandbox: Go compilation, `go test -race ./...`, and `go vet ./...`. Tests cover admission races, pending download disk reservations, RAM limits, busy/pinned protection, uncertain stop accounting, durable deployment state, authentication, model hostname isolation, and streaming request leases.
-- Sandbox: Next.js TypeScript, ESLint and production export. The complete Go/Next.js Docker image builds and serves real HTML and API responses.
-- Safari: login and the real store at a 1280 CSS-pixel viewport, no horizontal overflow; computed typography is 14, 16 and 24 px. Public TLS serves the node.
-- King: WiX 6.0.2 produced a genuine MSI. Silent MSI installation returned 0 and installed the launcher. Running its installed provisioning script upgraded the existing WSL instance, preserved caches and produced a healthy Go service.
-- King inventory: Ryzen 9 9900X, 12 cores/24 threads; RTX 3080 10,240 MiB plus AMD integrated graphics; about 61.7 GiB RAM; no NPU candidates. Disk admission uses the physical C: free space, not the larger WSL virtual filesystem capacity.
-- King: SD Turbo download, start, 512 x 512 image generation, output retrieval and stop. Four steps, seed 42: 2.13 seconds; PyTorch peak 3,097 MiB. The returned PNG was visually inspected.
-- King: Qwen3 0.6B on vLLM downloaded, started and answered a real chat request. The vLLM download entrypoint was corrected to `python3` based on the actual image.
-- Public networking: DNS-only node and wildcard records, trusted HTTPS, private gateway-to-king routing, unauthenticated admin API returning 401, and public MCP returning 404.
+Sandbox runs Go race tests and vet, Next.js TypeScript, ESLint and production export, and a complete Go/Next.js container build. Tests cover concurrent admission, pending download disk reservations, RAM limits, busy and pinned protection, failed stop accounting, restart survivors, durable deployment state, authentication, hostname isolation, bounded inputs and streaming request leases.
 
-## Remaining before final handoff
+GitHub Actions repeats these checks, runs the 47 legacy Python tests, exercises the real service image, and builds a genuine WiX MSI. Windows CI verifies silent installation and removal without provisioning its runner. The packaged image has an immutable commit tag, and `/health` reports its source revision.
 
-- Qwen3.5 text/vision and public model endpoint calls.
-- Real concurrent inference and resource refusal/eviction checks.
-- Image-to-image and audio generation/transcription/diarization.
-- Safari workspaces, mobile viewport and light theme.
-- CI, final artifact refresh, deployed revision check and merge.
+## Windows and networking
+
+The MSI was installed on king with exit code 0. Running its installed provisioning script upgraded the existing WSL instance and preserved model caches. Inventory reports Ryzen 9 9900X, 12 cores/24 threads, RTX 3080 with 10,240 MiB, AMD integrated graphics, about 61.7 GiB RAM, and no NPU candidates. Disk admission uses physical C: free space, not the larger WSL virtual filesystem capacity.
+
+The node and wildcard model domains use trusted HTTPS through the gateway. Public unauthenticated administration returns 401; public MCP returns 404. The actual Qwen3 and Qwen3.5 model subdomains return only their own model and complete chat requests. A generated image was uploaded to the public Qwen3.5 vision endpoint, which correctly described its teapot.
+
+## GPU and browser evidence
+
+- Qwen3 0.6B on vLLM and Qwen3.5 4B on Ollama run together. Safari completes a streamed Traditional Chinese conversation. Ollama uses a 4,096-token context and the UI supports its reasoning stream.
+- SD Turbo generated a 512 x 512 PNG with four steps and seed 42 in 2.13 seconds, with a PyTorch peak of 3,097 MiB. The PNG was retrieved and visually inspected. Safari then uploaded it as a reference, generated a new 512 x 512 variation, and displayed the result with a working authenticated download link.
+- An unapproved MusicGen start was refused with a plan to stop Qwen3.5. Explicit eviction stopped that model and preserved Qwen3. During a five-second MusicGen generation, Qwen3 answered another request and attempting to stop MusicGen returned 409. Safari displayed the result and played the five-second WAV.
+- AudioGen produced five seconds of 16 kHz mono WAV in 13.91 seconds, with a PyTorch peak of 5,331 MiB and a measured 328 MiB burst.
+- Whisper starts with an explicit 2,048-token audio batch budget. A Safari upload in the 320 px workspace correctly transcribed the public JFK fixture: "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country." Whisper and Nemotron were running together.
+- Nemotron processed the public Whisper JFK fixture through the isolated upload decoder: 11 seconds of audio, one speaker, three RTTM intervals, 2.51 seconds of inference. A preceding attempt with insufficient burst capacity was correctly refused.
+- Safari verified Hugging Face search with supported and unsupported results, the hardware dialog, light and dark themes, and a 320 px responsive viewport without horizontal overflow. The hardware dialog fits within 288 px.
 
 ## Not yet validated
 
-A clean Windows machine without WSL, actual reboot continuation, Intel/NPU/CPU execution, and RTX 50-series AudioCraft. The development MSI is unsigned. The installer has a resumable provisioning implementation, but successful upgrade on king is not evidence of a fresh-machine reboot test.
+A clean Windows machine without WSL, actual reboot continuation, Intel/NPU/CPU execution, and RTX 50-series AudioCraft. The development MSI is unsigned. Successful upgrade on king is not evidence of a fresh-machine reboot test. All recipes remain experimental, since one GPU is not a compatibility matrix.

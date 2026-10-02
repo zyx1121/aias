@@ -62,6 +62,7 @@ func testManager(t *testing.T, d *fakeDriver) *Manager {
 		t.Fatal(err)
 	}
 	m.resources = func() Resources { return Resources{32768, 32768, 200000} }
+	m.restoring = false
 	m.Refresh(context.Background())
 	return m
 }
@@ -224,5 +225,17 @@ func TestDeploymentStateSurvivesRestart(t *testing.T) {
 	}
 	if !n.deployments["qwen3"].Pinned || !n.deployments["qwen3"].Installed || n.deployments["qwen3"].Active != 0 {
 		t.Fatal("deployment intent was not restored")
+	}
+}
+
+func TestRestartStopsUnhealthySurvivorsBeforeAdmission(t *testing.T) {
+	d := &fakeDriver{stopError: true}
+	m := testManager(t, d)
+	addDeployment(m, "qwen35", "stopped")
+	m.deployments["qwen35"].Desired = true
+	m.Restore(context.Background())
+	p, _ := m.Plan("musicgen")
+	if p.CanFit || p.Reserved != 4608 {
+		t.Fatalf("unhealthy survivor was not reserved: %+v", p)
 	}
 }

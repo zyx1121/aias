@@ -83,10 +83,11 @@ type Manager struct {
 	gpu         GPU
 	gpuError    string
 	resources   func() Resources
+	restoring   bool
 }
 
 func NewManager(dir string, driver Driver) (*Manager, error) {
-	m := &Manager{stateDir: dir, driver: driver, deployments: map[string]*Deployment{}, jobs: map[string]*Job{}}
+	m := &Manager{stateDir: dir, driver: driver, deployments: map[string]*Deployment{}, jobs: map[string]*Job{}, restoring: true}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -151,24 +152,31 @@ func (m *Manager) Restore(ctx context.Context) {
 	var restart []string
 	for _, d := range entries {
 		r, _ := recipeByID(d.RecipeID)
-		if runtime, ok := m.driver.Discover(ctx, r, d.Alias); ok {
-			// A restarted controller cannot know whether a previous client is
-			// still executing. Stop surviving work before readmitting it.
-			m.mu.Lock()
-			m.deployments[d.Alias].Runtime = runtime
-			m.deployments[d.Alias].Phase = "unhealthy"
-			m.mu.Unlock()
-			if err := m.driver.Stop(ctx, r, runtime); err != nil {
-				continue
-			}
-			m.mu.Lock()
+		// Stop even an unhealthy surviving container. A failed health probe
+		// does not prove that its memory or old inference request has ended.
+		m.mu.Lock()
+		m.deployments[d.Alias].Phase = "unhealthy"
+		m.mu.Unlock()
+		stopCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		err := m.driver.Stop(stopCtx, r, Runtime{Alias: d.Alias})
+		cancel()
+		m.mu.Lock()
+		if err == nil {
 			m.deployments[d.Alias].Phase = "stopped"
-			m.mu.Unlock()
+		} else {
+			m.deployments[d.Alias].Error = err.Error()
+		}
+		m.mu.Unlock()
+		if err != nil {
+			continue
 		}
 		if d.Desired && d.Installed {
 			restart = append(restart, d.Alias)
 		}
 	}
+	m.mu.Lock()
+	m.restoring = false
+	m.mu.Unlock()
 	// Account for every surviving runtime before making any placement decision.
 	for _, alias := range restart {
 		m.Start(alias, false)
@@ -188,6 +196,10 @@ func (m *Manager) reservedLocked() int {
 
 func (m *Manager) planLocked(r Recipe, alias string) Plan {
 	p := Plan{Need: r.VRAM, Budget: m.gpu.Total - 1536, Reserved: m.reservedLocked(), RAM: r.RAM, Disk: r.Disk, Evict: []string{}}
+	if m.restoring {
+		p.Reason = "Restoring the node; retry when initialization finishes."
+		return p
+	}
 	p.Free = p.Budget - p.Reserved
 	if d := m.deployments[alias]; d != nil && d.Phase == "ready" {
 		p.Fits = true
@@ -364,6 +376,9 @@ func (m *Manager) Install(id string, start, evict bool) (*Job, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.restoring {
+		return nil, errors.New("the node is still restoring its state")
+	}
 	if err := m.storageLocked(r); err != nil {
 		return nil, err
 	}
@@ -565,6 +580,9 @@ func (m *Manager) Pin(alias string, value bool) error {
 	d := m.deployments[alias]
 	if d == nil {
 		return errors.New("unknown deployment")
+	}
+	if d.Phase == "stopping" {
+		return errors.New("model is already stopping; pin it after the operation finishes")
 	}
 	d.Pinned = value
 	return m.saveLocked()

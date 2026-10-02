@@ -25,8 +25,8 @@ Go owns the control plane, scheduler, HTTP and MCP APIs. Next.js and TypeScript 
 ## Progress
 
 - [x] Inspect existing code, hardware, shared changes, and design contract.
-- [ ] Implement and test API, recipes, resource handling, and image worker.
-- [ ] Implement and build Next.js workspaces.
-- [ ] Package and validate MSI.
-- [ ] Deploy and verify public UI and model endpoints on king.
+- [x] Implement and test API, recipes, resource handling, and image worker.
+- [x] Implement and build Next.js workspaces.
+- [x] Package and validate MSI on the existing king host.
+- [x] Deploy and verify public UI and model endpoints on king.
 - [ ] Review changes, pass CI, merge, and publish artifacts.

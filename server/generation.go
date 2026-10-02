@@ -44,6 +44,10 @@ func (a *App) generate(w http.ResponseWriter, r *http.Request, engine string) {
 		apiError(w, 400, err)
 		return
 	}
+	if err := validateGeneration(body, engine); err != nil {
+		apiError(w, 400, err)
+		return
+	}
 	model, _ := body["model"].(string)
 	alias, err := a.alias(r, model)
 	if err != nil {

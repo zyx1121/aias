@@ -222,6 +222,35 @@ func waitHTTP(ctx context.Context, url string, timeout time.Duration) error {
 	}
 }
 
+func (d *DockerDriver) waitWorker(ctx context.Context, runtime Runtime, path string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	client := &http.Client{Timeout: 5 * time.Second}
+	for {
+		req, _ := http.NewRequestWithContext(ctx, "GET", runtime.URL+path, nil)
+		resp, err := client.Do(req)
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return nil
+			}
+		}
+		state, err := d.command(ctx, nil, nil, "inspect", "--format", "{{.State.Running}}", runtime.Container)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(state) != "true" {
+			logs, _ := d.command(ctx, nil, nil, "logs", "--tail", "12", runtime.Container)
+			return errors.New("worker exited before becoming ready: " + logs)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("runtime did not become ready: %w", ctx.Err())
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
 func (d *DockerDriver) Start(ctx context.Context, r Recipe, alias string, progress func(string)) (Runtime, error) {
 	if r.Engine == "ollama" {
 		if _, err := d.compose(ctx, nil, progress, "up", "-d", "ollama"); err != nil {
@@ -254,9 +283,10 @@ func (d *DockerDriver) Start(ctx context.Context, r Recipe, alias string, progre
 			args = append(args, "--revision="+r.Revision)
 		}
 		if hasCapability(r, "vision") {
-			args = append(args, `--limit-mm-per-prompt={"image":1,"video":0}`)
+			args = append(args, `--limit-mm-per-prompt={"image":1,"video":0}`, `--mm-processor-kwargs={"size":{"longest_edge":262144,"shortest_edge":65536}}`)
 		}
 		if r.ID == "whisper" {
+			args = append(args, "--max-num-batched-tokens=2048")
 			for i, s := range args {
 				if strings.HasPrefix(s, "--kv-cache-memory=") {
 					args[i] = "--kv-cache-memory=450000000"
@@ -270,7 +300,7 @@ func (d *DockerDriver) Start(ctx context.Context, r Recipe, alias string, progre
 		}
 		runtime := Runtime{Alias: alias, URL: "http://" + name + ":8000", Container: name}
 		progress("Loading weights and warming up vLLM")
-		if err = waitHTTP(ctx, runtime.URL+"/v1/models", 15*time.Minute); err != nil {
+		if err = d.waitWorker(ctx, runtime, "/v1/models", 15*time.Minute); err != nil {
 			cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			d.command(cleanup, nil, nil, "rm", "-f", name)
@@ -282,13 +312,17 @@ func (d *DockerDriver) Start(ctx context.Context, r Recipe, alias string, progre
 	if port == "" {
 		return Runtime{}, errors.New("unsupported runtime")
 	}
+	progress("Checking the inference worker image")
+	if _, err := d.compose(ctx, nil, progress, "build", r.Engine); err != nil {
+		return Runtime{}, err
+	}
 	env := []string{strings.ToUpper(r.Engine) + "_MODEL=" + r.Model, strings.ToUpper(r.Engine) + "_REVISION=" + r.Revision}
 	if _, err := d.compose(ctx, env, progress, "up", "-d", "--force-recreate", r.Engine); err != nil {
 		return Runtime{}, err
 	}
 	runtime := Runtime{Alias: alias, URL: "http://" + r.Engine + ":" + port, Container: "aias-" + r.Engine + "-1"}
 	progress("Loading the model into GPU memory")
-	if err := waitHTTP(ctx, runtime.URL+"/health", 10*time.Minute); err != nil {
+	if err := d.waitWorker(ctx, runtime, "/health", 10*time.Minute); err != nil {
 		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		d.compose(cleanup, nil, nil, "stop", r.Engine)
@@ -298,12 +332,33 @@ func (d *DockerDriver) Start(ctx context.Context, r Recipe, alias string, progre
 }
 
 func (d *DockerDriver) Stop(ctx context.Context, r Recipe, runtime Runtime) error {
+	name := runtime.Container
+	if name == "" {
+		name = "aias-" + r.Engine + "-1"
+		if r.Engine == "vllm" {
+			name = "aias-store-" + r.ID
+		}
+	}
+	state, err := d.command(ctx, nil, nil, "inspect", "--format", "{{.State.Running}}", name)
+	if err != nil {
+		missing := strings.ToLower(state)
+		if strings.Contains(missing, "no such object") || strings.Contains(missing, "no such container") {
+			return nil
+		}
+		return err
+	}
+	if strings.TrimSpace(state) == "false" {
+		return nil
+	}
 	if r.Engine == "ollama" {
 		resp, err := postJSON(ctx, "http://ollama:11434/api/generate", map[string]any{"model": r.Model, "keep_alive": 0}, time.Minute)
 		if err != nil {
 			return err
 		}
 		defer resp.Body.Close()
+		if resp.StatusCode == 404 {
+			return nil
+		}
 		if resp.StatusCode != 200 {
 			return responseError(resp)
 		}
@@ -317,7 +372,7 @@ func (d *DockerDriver) Stop(ctx context.Context, r Recipe, runtime Runtime) erro
 		_, err := d.command(ctx, nil, nil, "rm", "-f", runtime.Container)
 		return err
 	}
-	_, err := d.compose(ctx, nil, nil, "stop", r.Engine)
+	_, err = d.compose(ctx, nil, nil, "stop", r.Engine)
 	return err
 }
 

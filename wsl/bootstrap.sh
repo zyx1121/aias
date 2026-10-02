@@ -45,6 +45,12 @@ step "Loading the packaged Go service and Next.js web app"
 if [[ ! -f "$SRC/server-image.tar.gz" ]]; then echo 'The packaged server image is missing.' >&2; exit 1; fi
 (cd "$SRC" && sha256sum -c server-image.sha256)
 docker load -i "$SRC/server-image.tar.gz"
+image_tag=''
+if [[ -f "$SRC/server-image-tag.txt" ]]; then
+  image_tag=$(tr -d '\r\n' < "$SRC/server-image-tag.txt")
+  if [[ ! "$image_tag" =~ ^aias-server:sha-[a-f0-9]{40}$ ]]; then echo 'Invalid packaged image tag.' >&2; exit 1; fi
+  docker image inspect "$image_tag" >/dev/null
+fi
 if [[ -f "$DEST/compose.yaml" ]]; then
   backup="/opt/aias.backup-$(date -u +%Y%m%dT%H%M%SZ)"
   cp -a "$DEST" "$backup"
@@ -61,6 +67,11 @@ for worker in decoder nemo audio image; do
   cp -a "$SRC/$worker/." "$DEST/$worker/"
 done
 # Preserve the node's domain and existing durable model/cache volumes.
+if [[ -n "$image_tag" ]]; then
+  touch "$DEST/.env"
+  sed -i '/^AIAS_IMAGE=/d' "$DEST/.env"
+  printf 'AIAS_IMAGE=%s\n' "$image_tag" >> "$DEST/.env"
+fi
 compose=(docker compose -f "$DEST/compose.yaml")
 step "Building the isolated decoder and starting AIAS"
 "${compose[@]}" build decoder

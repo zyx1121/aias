@@ -35,6 +35,9 @@ func TestAuthenticationBoundary(t *testing.T) {
 		{"/api/v1/status", "localhost", "", 401},
 		{"/api/v1/status", "localhost", a.auth.Inference, 403},
 		{"/api/v1/status", "localhost", a.auth.Admin, 200},
+		{"/api/v1/admin-key", "localhost", "", 401},
+		{"/api/v1/admin-key", "localhost", a.auth.Inference, 403},
+		{"/api/v1/admin-key", "localhost", a.auth.Admin, 200},
 		{"/v1/models", "qwen35.nvidia.aias.zyx.tw", a.auth.Inference, 200},
 		{"/v1/models", "evil.test", a.auth.Admin, 421},
 		{"/v1/models", "x.y.nvidia.aias.zyx.tw", a.auth.Admin, 421},
@@ -117,5 +120,31 @@ func TestRemoteImagesAreRejected(t *testing.T) {
 	json.Unmarshal([]byte(`{"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"http://169.254.169.254/secret"}}]}]}`), &body)
 	if validateMessages(body, r) == nil {
 		t.Fatal("remote image URL accepted")
+	}
+}
+
+func TestChatOptionsDoNotBypassLimits(t *testing.T) {
+	r, _ := recipeByID("qwen3")
+	for _, body := range []map[string]any{{"max_tokens": "4096"}, {"max_tokens": float64(99999)}, {"max_tokens": 1.5}, {"max_completion_tokens": float64(99999)}, {"stream": "yes"}, {"reasoning_effort": true}} {
+		if validateChatOptions(body, r) == nil {
+			t.Errorf("invalid options accepted: %v", body)
+		}
+	}
+}
+
+func TestGenerationRejectsInvalidInputBeforeAdmission(t *testing.T) {
+	a := testApp(t)
+	for _, tc := range []struct{ path, body string }{
+		{"/v1/images/generations", `{"model":"sd-turbo","prompt":"test","n":2}`},
+		{"/v1/images/generations", `{"model":"sd-turbo","prompt":"test","size":"1024x1024"}`},
+		{"/v1/images/generations", `{"model":"sd-turbo","prompt":"test","image":"http://localhost/private"}`},
+		{"/v1/images/generations", `{"model":"sd-turbo","prompt":"test","steps":1.5}`},
+		{"/v1/audio/generations", `{"model":"musicgen","prompt":"test","duration_s":"30"}`},
+		{"/v1/audio/generations", `{"model":"musicgen","prompt":"test","duration_s":1000}`},
+	} {
+		w := request(a, "POST", tc.path, "localhost", a.auth.Inference, tc.body)
+		if w.Code != 400 {
+			t.Errorf("invalid generation reached admission: %d %s", w.Code, w.Body.String())
+		}
 	}
 }

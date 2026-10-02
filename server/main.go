@@ -11,6 +11,7 @@ import (
 )
 
 var version = "0.2.0-dev.1"
+var revision = "development"
 
 func env(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {

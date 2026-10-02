@@ -48,12 +48,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: docker build -f server/Dockerfile -t aias-server:0.2.0-dev.1 .
+      - run: docker build -f server/Dockerfile --build-arg REVISION="$GITHUB_SHA" -t aias-server:0.2.0-dev.1 -t aias-server:sha-$GITHUB_SHA .
       - run: docker run -d --name aias-ci -p 127.0.0.1:11400:11400 aias-server:0.2.0-dev.1
       - name: Exercise the actual Go and Next.js image
         run: |
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11400/health && break; sleep 1; done
           curl -fsS http://127.0.0.1:11400/health | jq -e '.backend == "go"'
+          curl -fsS http://127.0.0.1:11400/health | jq -e --arg revision "$GITHUB_SHA" '.revision == $revision'
           curl -fsS http://127.0.0.1:11400/ | grep -q AIAS
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:11400/api/v1/status)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.test' http://127.0.0.1:11400/health)" = 421
@@ -61,14 +62,16 @@ jobs:
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -e '.result.tools | map(.name) | index("generate_image") != null'
       - name: Package the exact tested image
         run: |
-          docker save aias-server:0.2.0-dev.1 | gzip -1 > server-image.tar.gz
+          docker save aias-server:0.2.0-dev.1 aias-server:sha-$GITHUB_SHA | gzip -1 > server-image.tar.gz
           sha256sum server-image.tar.gz > server-image.sha256
+          printf 'aias-server:sha-%s\n' "$GITHUB_SHA" > server-image-tag.txt
       - uses: actions/upload-artifact@v4
         with:
           name: server-image
           path: |
             server-image.tar.gz
             server-image.sha256
+            server-image-tag.txt
       - if: failure()
         run: docker logs aias-ci
 
