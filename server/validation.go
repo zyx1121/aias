@@ -16,7 +16,7 @@ func validateGeneration(body map[string]any, engine string) error {
 	allowed := map[string]bool{"model": true, "prompt": true, "seed": true}
 	keys := []string{"duration_s", "cfg_coef"}
 	if engine == "image" {
-		keys = []string{"width", "height", "steps", "image", "strength", "n", "size", "response_format"}
+		keys = []string{"width", "height", "steps", "guidance_scale", "image", "strength", "n", "size", "response_format"}
 	}
 	for _, key := range keys {
 		allowed[key] = true
@@ -75,7 +75,7 @@ func validateGeneration(body map[string]any, engine string) error {
 		low, high float64
 		integer   bool
 	}{
-		{"seed", 0, 2147483647, true}, {"steps", 1, 8, true}, {"strength", 0.25, 1, false}, {"duration_s", 0.5, 30, false}, {"cfg_coef", 0, 10, false},
+		{"seed", 0, 2147483647, true}, {"steps", 1, 50, true}, {"guidance_scale", 0, 15, false}, {"strength", 0.25, 1, false}, {"duration_s", 0.5, 30, false}, {"cfg_coef", 0, 10, false},
 	} {
 		if value, exists := body[rule.key]; exists {
 			n, ok := value.(float64)

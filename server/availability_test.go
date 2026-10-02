@@ -25,7 +25,7 @@ func TestBundledCatalogIsPinnedAndBackendSpecific(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := 28
+		want := 32
 		if intel {
 			want = 18
 		}

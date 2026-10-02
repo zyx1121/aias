@@ -25,11 +25,29 @@ func (a *App) hub(w http.ResponseWriter, r *http.Request) {
 		category = "all"
 	}
 	filter, ok := hubCategories[category]
-	if !ok || len(q) > 160 || len(cursor) > 8192 {
+	scope := r.URL.Query().Get("scope")
+	if !ok || len(q) > 160 || len(cursor) > 8192 || (scope != "" && scope != "all" && scope != "runtime") {
 		apiError(w, 400, errors.New("invalid Hub category, search or cursor"))
 		return
 	}
 	params := url.Values{"limit": {"24"}, "sort": {"downloads"}, "direction": {"-1"}, "full": {"true"}}
+	if scope == "runtime" {
+		if nativeBackend() {
+			if category == "image" || category == "audio" {
+				jsonReply(w, 200, map[string]any{"models": []any{}, "next_cursor": ""})
+				return
+			}
+			params.Set("author", "OpenVINO")
+			filter = "" // Many preconverted repositories have no pipeline tag.
+		} else {
+			filter = map[string]string{
+				"all":   "or:text-generation,conversational,automatic-speech-recognition,text-to-image,image-to-image",
+				"chat":  "or:text-generation,conversational",
+				"image": "or:text-to-image,image-to-image",
+				"audio": "automatic-speech-recognition",
+			}[category]
+		}
+	}
 	if q != "" {
 		params.Set("search", q)
 	}

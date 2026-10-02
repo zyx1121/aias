@@ -132,7 +132,7 @@ function Generator({ mode, model, jobs, onRefresh }: { mode: Exclude<Mode, "chat
         if (model.capabilities.includes("diarization")) form.append("operation", "diarization");
         response = await api<Job>("audio/transcriptions", { method: "POST", body: form });
       } else {
-        const body = { model: model.alias, prompt, ...(seed ? { seed: Number(seed) } : {}), ...(mode === "image" ? { width: size, height: size, steps: 4, ...(reference ? { image: reference, strength: 0.75 } : {}) } : { duration_s: duration }) };
+        const body = { model: model.alias, prompt, ...(seed ? { seed: Number(seed) } : {}), ...(mode === "image" ? { width: size, height: size, ...(reference ? { image: reference, strength: 0.75 } : {}) } : { duration_s: duration }) };
         response = await post<Job>(mode === "image" ? "images" : "audio/generate", body);
       }
       setJobID(response.job_id); setSubmittedJob(response); await onRefresh();

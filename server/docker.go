@@ -155,7 +155,7 @@ func (d *DockerDriver) Install(ctx context.Context, r Recipe, progress func(stri
 		params["revision"] = r.Revision
 	}
 	if r.Engine == "image" {
-		params["allow_patterns"] = []string{"*.json", "*.txt", "*.model", "*fp16.safetensors"}
+		params["allow_patterns"] = []string{"*.json", "*.txt", "*.model", "*/model.fp16.safetensors", "*/diffusion_pytorch_model.fp16.safetensors"}
 	} else if r.Engine == "nemo" {
 		params["allow_patterns"] = []string{"*.nemo"}
 	} else if r.Engine == "audio" {

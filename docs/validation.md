@@ -88,3 +88,26 @@ The same existing app mark is supplied as SVG, PNG, ICO, and Apple icon assets. 
 The `0.3.2` MSI installed on both hosts with exit code 0. On the Intel laptop, Windows Application Control then blocked the new unsigned control-plane executable (Code Integrity event 3077). The previously working official `0.3.0-dev.1` executable was restored without changing Windows protection settings. The laptop retains that backend while receiving the expanded pinned catalog and current static web app. GPU runtimes, model data, and credentials are preserved.
 
 The web app supports this mixed-version deployment. When an older server omits the catalog availability map, the browser requests its existing read-only admission plans with at most four concurrent requests. It uses those plans for resource ordering and still requires the normal installation or eviction confirmation for mutations. Tests cover ready models, fits, memory and disk limits, unavailable plans, and request concurrency. Windows CI validates packaging, but does not reproduce every enterprise or Smart App Control policy. A trusted code-signing solution is still needed for reliable new executable delivery on such systems.
+
+## 0.3.0-dev.3 shared formats and image families
+
+The resolver now accepts AWQ GEMM and GPTQ 4-bit safetensors (group size 32, 64 or 128) for its supported chat architectures. It reserves memory from packed file bytes rather than treating the packed safetensors parameter count as full-precision weights. Other quantization methods and incompatible checkpoint layouts are still rejected with a specific reason.
+
+Image resolution reads the immutable `model_index.json`, checks standard packaged components, and requires complete FP16 Diffusers model, tokenizer, and scheduler files. Stable Diffusion and SDXL use the shared image worker with CPU offload. Downloads exclude root-level single-file checkpoints and full-precision duplicates. Generation stays bounded to one image, at most 512 px per dimension and 50 steps. Defaults are four steps with zero guidance for the two official Turbo models, and 25 steps with guidance 7.5 for other pipelines. Workspace and copied curl commands use the model's defaults.
+
+### RTX 3080 measurements
+
+- Qwen2.5 1.5B Instruct AWQ (`3ecffa0ceb27851800f45519bab9c457a04405e1`) and GPTQ Int4 (`4f5a0e31008e2966e8f787964bcc4e1105e03dc3`) both downloaded, started, and answered `7 + 8` correctly through nonstream and SSE APIs. Both models then completed simultaneous SSE requests. A second start from the retained cache repeated arithmetic and SSE checks, added multiturn recall of the code word `apricot`, and repeated simultaneous requests. All checks passed. Reservations are 3,896 and 3,364 MiB, respectively, versus 5,582 MiB for the existing full-precision recipe.
+- DreamShaper 8 (`a7e52b98680b1ba8ff7bce97c7f9f2e2e5337917`) completed text-to-image, image-to-image, then text-to-image again. All outputs were valid 512 x 512 PNGs. Measured PyTorch peaks were 2,560 / 2,725 / 2,560 MiB; request durations were 7.37 / 3.53 / 4.46 seconds.
+- SDXL Turbo (`71153311d3dbb46851df1931d3ca6e939de83304`) passed the same three-request sequence. Peaks were 5,088 / 5,332 / 5,088 MiB; durations were 9.40 / 3.33 / 2.73 seconds. Its conservative reservation is 7,413 MiB GPU memory and 15,282 MiB RAM, including CPU offload.
+- The original SD Turbo also passed the three-request sequence after the worker change, with peaks of 1,832 / 1,999 / 1,832 MiB. Generated DreamShaper and SDXL images were visually inspected and depicted the requested ceramic teapot.
+
+The four new pinned entries are included in the bundled catalog, bringing NVIDIA to 32 recipes. Intel remains at 18. Shared family matches remain experimental until their particular revision has been exercised. Image workers still share one image slot; switching models follows the existing explicit eviction plan.
+
+### Browsing and compatibility checks
+
+The default Hub view filters for shared-recipe candidates for the active runtime. The complete Hub view retains all tasks. The browser distinguishes unchecked candidates, missing shared recipes, OpenVINO format requirements, gated access, and resource admission. Failed checks stay on the relevant card and can be retried; a successful resolution immediately exposes its installation plan. Filtering preserves opaque cursors and stops automatic paging after three consecutive pages without candidates, leaving manual continuation available.
+
+Intel's older working backend receives the static UI update. Its candidate search uses an OpenVINO publisher query and filters the results locally, preserving compatibility with the existing API. This does not add CUDA image or quantization support to Intel or bypass Windows Application Control.
+
+Tests use pinned real Hub metadata for both quantization formats and image families. They cover packed-byte accounting, invalid quantization layouts, missing image components, custom pipeline rejection, Intel backend isolation, immutable model-index resolution, recipe persistence, generation limits, candidate filtering, and full-browsing pagination. Go race/vet and Next.js typecheck, eight web tests, lint and static export pass on sandbox.

@@ -15,7 +15,7 @@ export function inferenceCommand(model: Pick<Deployment, "alias" | "capabilities
     body = { model: model.alias, messages: [{ role: "user", content: "Say hello in one sentence." }], max_tokens: 128, stream: true };
   } else if (has("text-to-image")) {
     route = "/images/generations";
-    body = { model: model.alias, prompt: "A small ceramic teapot on a wooden table", size: "512x512", steps: 4 };
+    body = { model: model.alias, prompt: "A small ceramic teapot on a wooden table", size: "512x512" };
     args.push("--output", "image-response.json");
   } else if (has("music") || has("sound-effects")) {
     route = "/audio/generations";

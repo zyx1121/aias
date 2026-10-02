@@ -65,9 +65,29 @@ func TestHubPaginationPreservesFiltersAndRecipeBoundary(t *testing.T) {
 
 func TestHubRejectsInvalidInputsBeforeNetwork(t *testing.T) {
 	a := testApp(t)
-	for _, query := range []string{"category=unknown", "q=" + strings.Repeat("x", 161), "cursor=" + strings.Repeat("x", 8193)} {
+	for _, query := range []string{"category=unknown", "scope=unknown", "q=" + strings.Repeat("x", 161), "cursor=" + strings.Repeat("x", 8193)} {
 		if w := request(a, "GET", "/api/v1/hub?"+query, "localhost", "session", ""); w.Code != 400 {
 			t.Fatal("invalid input accepted", w.Code)
+		}
+	}
+}
+
+func TestHubCandidateScopeAndFullBrowsing(t *testing.T) {
+	for _, tc := range []struct{ query, filter string }{
+		{"scope=runtime&category=audio", "automatic-speech-recognition"},
+		{"scope=runtime&category=image", "or:text-to-image,image-to-image"},
+		{"scope=runtime&category=all", "or:text-generation,conversational,automatic-speech-recognition,text-to-image,image-to-image"},
+		{"scope=all&category=all", ""},
+	} {
+		a := testApp(t)
+		a.client = &http.Client{Transport: hubTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Query().Get("filter") != tc.filter {
+				t.Fatal(r.URL)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`[]`))}, nil
+		})}
+		if w := request(a, "GET", "/api/v1/hub?"+tc.query, "localhost", "session", ""); w.Code != 200 {
+			t.Fatal(w.Code)
 		}
 	}
 }
