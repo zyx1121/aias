@@ -34,7 +34,7 @@ export function StatusPanel({ status, connected, onKey, onLogout }: { status: St
     </div>
     {error && <p role="alert" className="text-sm text-muted-foreground">{error}</p>}
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      <UsageRing label="GPU 記憶體" total={status ? status.gpu.memory_total_mib * 1024 ** 2 : undefined} free={status ? status.gpu.memory_free_mib * 1024 ** 2 : undefined} />
+      <UsageRing label="GPU 記憶體" total={status ? status.gpu.memory_total_mib * 1024 ** 2 : undefined} used={status ? status.gpu.memory_used_mib * 1024 ** 2 : undefined} />
       <UsageRing label="系統記憶體" total={hardware?.ram.total_bytes} free={hardware?.ram.available_bytes} />
       <UsageRing label={`磁碟${storage?.host_device ? ` ${storage.host_device}` : ""}`} total={storage?.host_total_bytes} free={storage?.host_verified ? storage.host_free_bytes : undefined} />
     </div>
@@ -58,9 +58,10 @@ function Detail({ label, value, children }: { label: string; value?: string; chi
   return <div className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words">{value || "未取得"}</dd>{value && children && <dd className="mt-1 text-xs text-muted-foreground">{children}</dd>}</div>;
 }
 
-function UsageRing({ label, total, free }: { label: string; total?: number; free?: number }) {
-  const known = total != null && total > 0 && Number.isFinite(total) && free != null && Number.isFinite(free);
-  const used = known ? Math.max(0, Math.min(total, total - free)) : undefined;
+function UsageRing({ label, total, free, used: measuredUsed }: { label: string; total?: number; free?: number; used?: number }) {
+  const usage = measuredUsed ?? (total != null && free != null ? total - free : undefined);
+  const known = total != null && total > 0 && Number.isFinite(total) && usage != null && Number.isFinite(usage);
+  const used = known ? Math.max(0, Math.min(total, usage)) : undefined;
   const percentage = known ? (used! / total) * 100 : 0;
   const description = known ? `${label}：已用 ${bytes(used)}，總計 ${bytes(total)}，${Math.round(percentage)}%` : `${label}：未取得`;
   return <Card><CardContent className="flex flex-col items-center gap-4 py-6">
