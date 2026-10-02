@@ -17,6 +17,7 @@ The node and wildcard model domains use trusted HTTPS through the gateway. Publi
 ## GPU and browser evidence
 
 - Qwen3 0.6B on vLLM and Qwen3.5 4B on Ollama run together. Safari completes a streamed Traditional Chinese conversation. Ollama uses a 4,096-token context and the UI supports its reasoning stream.
+- Qwen3.5 0.8B on vLLM answered a simple arithmetic question correctly and described the public test image as a white porcelain tea set on a wooden table. Its vision preprocessing is capped at 262,144 pixels to bound the encoder allocation. The small model is experimental and does not consistently follow exact-output instructions.
 - SD Turbo generated a 512 x 512 PNG with four steps and seed 42 in 2.13 seconds, with a PyTorch peak of 3,097 MiB. The PNG was retrieved and visually inspected. Safari then uploaded it as a reference, generated a new 512 x 512 variation, and displayed the result with a working authenticated download link.
 - An unapproved MusicGen start was refused with a plan to stop Qwen3.5. Explicit eviction stopped that model and preserved Qwen3. During a five-second MusicGen generation, Qwen3 answered another request and attempting to stop MusicGen returned 409. Safari displayed the result and played the five-second WAV.
 - AudioGen produced five seconds of 16 kHz mono WAV in 13.91 seconds, with a PyTorch peak of 5,331 MiB and a measured 328 MiB burst.
