@@ -15,7 +15,9 @@ import { CopyButton } from "@/components/copy-button";
 import { inferenceCommand } from "@/lib/inference-command";
 import { legacyAvailability } from "@/lib/legacy-availability";
 import { Workspace } from "@/components/workspace";
-import { api, post, mib, phaseLabels, errorMessage, type Recipe, type Status, type Plan } from "@/lib/api";
+import { JobBanner } from "@/components/job-banner";
+import { orderDeployments } from "@/lib/model-launch";
+import { api, post, mib, phaseLabels, errorMessage, type Job, type Recipe, type Status, type Plan } from "@/lib/api";
 
 const views = {
   store: { title: "商店", description: "探索 Hugging Face，找到適合的模型。", icon: Store },
@@ -38,6 +40,8 @@ export function StoreApp() {
   const [planRecipe, setPlanRecipe] = useState<Recipe | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [preferredModel, setPreferredModel] = useState("");
+  const [workspaceRequest, setWorkspaceRequest] = useState(0);
+  const [updatedAt, setUpdatedAt] = useState(0);
   const refreshing = useRef(false);
   const catalogCache = useRef<{at: number; recipes: Recipe[]}>({at: 0, recipes: []});
   const legacyPlans = useRef<{at: number; signature: string; values: Record<string, string>}>({at: 0, signature: "", values: {}});
@@ -48,9 +52,12 @@ export function StoreApp() {
     try {
       const next = await api<Status>("status");
       if (Date.now() - catalogCache.current.at > 30000 || (next.catalog_size !== undefined && next.catalog_size !== catalogCache.current.recipes.length)) {
-        const catalog = await api<{ recipes: Recipe[] }>("recipes");
-        catalogCache.current = {at: Date.now(), recipes: catalog.recipes};
-        setRecipes(catalog.recipes);
+        const catalog = await api<{ recipes: Recipe[]; downloads?: Record<string, number> }>("recipes");
+        // Older native servers use an operator-refreshed metadata snapshot.
+        const downloads: Record<string, number> = catalog.downloads ?? await fetch("/catalog-popularity.json").then(response => response.ok ? response.json() : {}).catch(() => ({}));
+        const rows = catalog.recipes.map(recipe => ({ ...recipe, downloads: downloads[recipe.hf_repo] }));
+        catalogCache.current = {at: Date.now(), recipes: rows};
+        setRecipes(rows);
       }
       if (!next.availability) {
         const signature = JSON.stringify([next.deployments, next.jobs, next.gpu_error, catalogCache.current.recipes.length]);
@@ -59,7 +66,7 @@ export function StoreApp() {
         }
         next.availability = legacyPlans.current.values;
       }
-      setStatus(next); setConnected(true);
+      setStatus(next); setUpdatedAt(Date.now()); setConnected(true);
     } catch (e) { setConnected(false); setError(errorMessage(e)); }
     finally { refreshing.current = false; }
   }, []);
@@ -97,9 +104,10 @@ export function StoreApp() {
     try {
       const nextPlan = await post<Plan>("plan", { recipe_id: recipe.id });
       if (nextPlan.fits) {
-        const installed = status?.deployments.find(d => d.recipe_id === recipe.id)?.installed;
-        await (installed ? post(`deployments/${recipe.id}/start`, { evict: false }) : post("install", { recipe_id: recipe.id, start: true, evict: false }));
-        setPlanRecipe(null); setView("models");
+        const deployment = status?.deployments.find(d => d.recipe_id === recipe.id);
+        const job = await (deployment?.installed ? post<Job>(`deployments/${deployment.alias}/start`, { evict: false }) : post<Job>("install", { recipe_id: recipe.id, start: true, evict: false }));
+        followLaunch(job);
+        setPlanRecipe(null);
         await refresh();
       } else {
         setPlanRecipe(recipe); setPlan(nextPlan);
@@ -110,13 +118,25 @@ export function StoreApp() {
 
   async function install(start: boolean, evict: boolean) {
     if (!planRecipe) return;
-    const installed = status?.deployments.find(d => d.recipe_id === planRecipe.id)?.installed;
-    await action(() => installed && start ? post(`deployments/${planRecipe.id}/start`, { evict }) : post("install", { recipe_id: planRecipe.id, start, evict }));
-    setPlanRecipe(null); setView("models");
+    const recipe = planRecipe;
+    const deployment = status?.deployments.find(d => d.recipe_id === recipe.id);
+    await action(async () => {
+      const job = await (deployment?.installed && start ? post<Job>(`deployments/${deployment.alias}/start`, { evict }) : post<Job>("install", { recipe_id: recipe.id, start, evict }));
+      followLaunch(job);
+      setPlanRecipe(null);
+    });
   }
 
-  const openWorkspace = (id: string) => { setPreferredModel(id); setView("workspace"); };
-  const activeJobs = status?.jobs.filter(j => j.state === "running") ?? [];
+  function openWorkspace(id: string) {
+    setPreferredModel(status?.deployments.find(model => model.recipe_id === id)?.alias ?? id);
+    setWorkspaceRequest(value => value + 1);
+    setView("workspace"); window.scrollTo({ top: 0 });
+  }
+  function followLaunch(job: Job) {
+    setStatus(previous => previous ? { ...previous, jobs: [job, ...previous.jobs.filter(item => item.job_id !== job.job_id)] } : previous);
+    setUpdatedAt(Date.now());
+    openWorkspace(job.alias);
+  }
   const modelEndpoint = (alias: string) => status?.domain ? `https://${alias}.${status.domain}/v1` : `${typeof window !== "undefined" ? window.location.origin : ""}/v1`;
 
   const current = views[view];
@@ -131,10 +151,10 @@ export function StoreApp() {
       <label className="block space-y-2"><span className="text-sm">密碼</span><Input name="password" autoComplete="current-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
       <Button type="submit" disabled={busy || !username || !password} className="w-full">{busy ? "登入中" : "登入"}</Button>
     </form> : <>
-      {activeJobs.length > 0 && <div className="mb-8 space-y-3 rounded-xl border p-4" aria-live="polite">{activeJobs.map(job => <div key={job.job_id} className="flex items-center gap-3"><LoaderCircle className="size-4 shrink-0 animate-spin" /><div className="min-w-0 flex-1"><p className="text-sm">{recipes.find(r => r.id === job.alias)?.title || job.alias}</p><p className="text-xs text-muted-foreground">{job.kind === "install" ? "下載與安裝中" : job.kind === "start" ? "載入模型中" : job.kind === "stop" ? "停止模型中" : "正在處理你的請求"}</p></div><Button variant="ghost" size="sm" onClick={() => void action(() => api(`jobs/${job.job_id}`, { method: "DELETE" }))}>取消</Button></div>)}</div>}
+      <JobBanner status={status} recipes={recipes} now={updatedAt} onUse={openWorkspace} onModels={() => setView("models")} onCancel={id => void action(() => api(`jobs/${id}`, { method: "DELETE" }))} />
       <div hidden={view !== "store"}><CatalogBrowser recipes={recipes} status={status} busy={busy} active={view === "store"} onPreview={recipe => void preview(recipe)} onUse={openWorkspace} /></div>
-      {view === "models" && <section className="space-y-5" aria-label="已安裝模型">{!status?.deployments.length && <Empty onStore={() => setView("store")} />}<div className="space-y-4">{status?.deployments.map(d => <Card key={d.alias}><CardContent className="space-y-4 pt-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><h3 className="text-sm font-medium">{d.title}</h3><p className="mt-1 text-xs text-muted-foreground">{phaseLabels[d.phase]} · {mib(d.engine === "openvino" ? d.ram_mib : d.vram_mib)}{d.active_requests ? ` · ${d.active_requests} 個請求` : ""}</p></div><div className="flex gap-2">{d.ready || d.phase === "unhealthy" ? <><Button size="sm" variant="outline" disabled={busy || d.active_requests > 0} onClick={() => void action(() => post(`deployments/${d.alias}/stop`))}><Square />停止</Button>{d.ready && <Button size="sm" onClick={() => openWorkspace(d.alias)}>使用</Button>}</> : <Button size="sm" disabled={busy || ["installing", "starting", "stopping"].includes(d.phase)} onClick={() => { const recipe = recipes.find(r => r.id === d.recipe_id); if (recipe) void preview(recipe); }}>{d.installed ? "啟動" : "重試安裝"}</Button>}</div></div>{d.error && <p className="break-words text-xs text-muted-foreground">{d.error}</p>}{d.ready && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 px-3 py-2"><code className="min-w-0 flex-1 break-all font-mono text-xs">{modelEndpoint(d.alias)}</code><div className="flex items-center gap-1"><CopyButton variant="ghost" size="icon-sm" label={`複製 ${d.title} endpoint`} value={() => modelEndpoint(d.alias)} onError={setError} /><CopyButton variant="ghost" size="sm" label={`複製 ${d.title} 測試指令`} icon={<Terminal />} value={() => api<{ key: string }>("api-key").then(({ key }) => inferenceCommand(d, modelEndpoint(d.alias), key, /Windows/i.test(navigator.userAgent) ? "powershell" : "posix"))} onError={setError}>測試指令</CopyButton></div></div>}</CardContent></Card>)}</div></section>}
-      {view === "workspace" && <Workspace status={status} preferredModel={preferredModel} onStore={() => setView("store")} onRefresh={refresh} />}
+      {view === "models" && <section className="space-y-5" aria-label="已安裝模型">{!status?.deployments.length && <Empty onStore={() => setView("store")} />}<div className="space-y-4">{orderDeployments(status?.deployments ?? []).map(d => <Card key={d.alias}><CardContent className="space-y-4 pt-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><h3 className="text-sm font-medium">{d.title}</h3><p className="mt-1 text-xs text-muted-foreground">{phaseLabels[d.phase]} · {mib(d.engine === "openvino" ? d.ram_mib : d.vram_mib)}{d.active_requests ? ` · ${d.active_requests} 個請求` : ""}</p></div><div className="flex gap-2">{d.ready || d.phase === "unhealthy" ? <><Button size="sm" variant="outline" disabled={busy || d.active_requests > 0} onClick={() => void action(() => post(`deployments/${d.alias}/stop`))}><Square />停止</Button>{d.ready && <Button size="sm" onClick={() => openWorkspace(d.alias)}>使用</Button>}</> : <Button size="sm" disabled={busy || ["installing", "starting", "stopping"].includes(d.phase)} onClick={() => { const recipe = recipes.find(r => r.id === d.recipe_id); if (recipe) void preview(recipe); }}>{d.installed ? "啟動" : "重試安裝"}</Button>}</div></div>{d.error && <p className="break-words text-xs text-muted-foreground">{d.error}</p>}{d.ready && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 px-3 py-2"><code className="min-w-0 flex-1 break-all font-mono text-xs">{modelEndpoint(d.alias)}</code><div className="flex items-center gap-1"><CopyButton variant="ghost" size="icon-sm" label={`複製 ${d.title} endpoint`} value={() => modelEndpoint(d.alias)} onError={setError} /><CopyButton variant="ghost" size="sm" label={`複製 ${d.title} 測試指令`} icon={<Terminal />} value={() => api<{ key: string }>("api-key").then(({ key }) => inferenceCommand(d, modelEndpoint(d.alias), key, /Windows/i.test(navigator.userAgent) ? "powershell" : "posix"))} onError={setError}>測試指令</CopyButton></div></div>}</CardContent></Card>)}</div></section>}
+      <div hidden={view !== "workspace"}><Workspace status={status} recipes={recipes} preferredModel={preferredModel} request={workspaceRequest} onStore={() => setView("store")} onModels={() => setView("models")} onRefresh={refresh} /></div>
       {view === "status" && <StatusPanel status={status} connected={connected} onLogout={() => void action(async () => { await api("session", { method: "DELETE" }); setAuthenticated(false); setStatus(null); setConnected(null); }, false)} />}
     </>}
 

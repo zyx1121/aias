@@ -19,7 +19,7 @@ AIAS turns an NVIDIA or Intel Windows PC into a local model host. Browse Hugging
 
 ```json
 GET /health
-{"backend":"go","ok":true,"version":"0.3.0-dev.6"}
+{"backend":"go","ok":true,"version":"0.3.0-dev.7"}
 ```
 
 ## What it does
@@ -32,7 +32,7 @@ GET /health
 
 ## Deploy
 
-Download `aias-0.3.0-dev.6-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.3.0-dev.6). This development build is unsigned. It targets an administrator account on Windows 11 x64 with a supported NVIDIA or Intel GPU, a current Windows driver, and sufficient disk space for the selected recipes. NVIDIA execution additionally requires WSL 2.
+Download `aias-0.3.0-dev.7-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.3.0-dev.7). This development build is unsigned. It targets an administrator account on Windows 11 x64 with a supported NVIDIA or Intel GPU, a current Windows driver, and sufficient disk space for the selected recipes. NVIDIA execution additionally requires WSL 2.
 
 Run the MSI. Its launcher requests elevation and inspects hardware, selects the matching inference runtime, and starts the Go service and static Next.js app. If WSL needs a restart, setup registers a continuation task for the installing user. Open **AIAS** from the Start menu to continue setup or open the local login page.
 
@@ -41,7 +41,7 @@ The MSI contains the prebuilt service image, native Go executable, static web ap
 For unattended installation, install the files and then provision under the Windows account that owns the WSL distro:
 
 ```powershell
-msiexec /i aias-0.3.0-dev.6-x64.msi /qn /norestart
+msiexec /i aias-0.3.0-dev.7-x64.msi /qn /norestart
 & "$env:ProgramFiles\AIAS Store\scripts\install.ps1"
 ```
 
@@ -51,7 +51,7 @@ Public access requires a TLS gateway and an explicit node domain. See [network s
 
 ## Use
 
-1. Open AIAS and choose Install or Start. When resources fit, the model starts using automatic defaults. If another model must stop first, confirm the listed resource plan. Manual runtime tuning belongs to advanced administration, not the ordinary launch flow.
+1. Open AIAS and choose Install or Start. When resources fit, the model starts using automatic defaults and opens its chat, image, or audio workspace. You can prepare input while it loads; sending remains disabled until it is ready. Progress follows runtime preparation, file download, model loading and warmup. The completion banner links directly to the model. If another model must stop first, confirm the listed resource plan. Manual runtime tuning belongs to advanced administration, not the ordinary launch flow.
 2. Inspect runtime memory and disk usage in **Status**. Copy the inference API key directly from this page. Select a ready model in **Workspace**. Its capabilities determine whether chat, image, or audio controls appear.
 3. Sign in with the development account `user` / `user`. Management requires a browser session. Applications use the single inference key, which cannot install or stop models. In **Models**, copy an endpoint or its ready-to-run curl test command. Audio upload commands require an `audio.wav` file; image commands save JSON to `image-response.json`; audio generation returns an asynchronous job.
 
@@ -84,7 +84,7 @@ For NVIDIA, set node configuration in `/opt/aias/.env` inside WSL. For Intel, se
 | Setting | Purpose | Default |
 |---|---|---|
 | `AIAS_PUBLIC_DOMAIN` | Allowed node hostname and single-label model subdomains | Local access only |
-| `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.3.0-dev.6` |
+| `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.3.0-dev.7` |
 | `AIAS_STATE` | Service state, account hash, session signing secret and inference key | `/state` |
 | `AIAS_HARDWARE_FILE` | Windows inventory, refreshed by `aias-hardware` | `/host/hardware.json` |
 | `AIAS_AUDIO_WORK` | Shared bounded audio decoding workspace | `/work` |
@@ -102,6 +102,10 @@ Catalog checks run in the background. The store exposes install, start, and use 
 Compatible revisions remain pinned. Rejections are cached for seven days; temporary failures can be retried after ten minutes when encountered again. Requests respect a separate anonymous API budget and retry temporary errors, including rate limits. Reasons remain visible in full Hub browsing. Embedding/ranking tasks, MLX layouts, missing weight shards, missing chat templates, and custom tokenizer code cannot qualify as chat recipes merely by carrying a `text-generation` tag.
 
 The backend distinguishes artifact compatibility from actual hardware inference validation. Readiness validation concerns download, configuration, startup, API responses, and restart; answer quality is not an installation requirement. Resource capacity is a separate admission decision. Catalog cards load incrementally, and ready models and recipes that fit remain first.
+
+Official publisher feeds receive priority: Qwen, NVIDIA, Meta, Mistral, Google, Microsoft, DeepSeek, Stability AI, OpenAI, and Hugging Face's SmolLM models. Intel checks the OpenVINO publisher. Search metadata can immediately identify a missing license, unsupported architecture or quantization, and NVFP4 requirements. Cards show one short reason before installation. Metadata alone never marks an unchecked model as runnable; incomplete evidence remains unknown and full pinned artifact checks are still required.
+
+Store ordering keeps ready models and hardware availability first, then official publishers and descending Hugging Face download counts within each group. Popularity is stored separately from immutable recipe revisions and refreshes during background discovery and browsing. Older native servers can use an operator-refreshed `catalog-popularity.json` in the web directory without replacing the executable.
 
 An offline scan uses the same Go implementation, without Docker or a running model service:
 
@@ -137,7 +141,7 @@ Source editing and git may run locally. On Loki's environment, dependency instal
 ```sh
 cd server && go test -race ./... && go vet ./...
 cd ../web && npm ci && npm run typecheck && npm test && npm run lint && npm run build
-cd .. && docker build -f server/Dockerfile -t aias-server:0.3.0-dev.6 .
+cd .. && docker build -f server/Dockerfile -t aias-server:0.3.0-dev.7 .
 ```
 
 Cross-compile `launcher/` for Windows with `GOOS=windows GOARCH=amd64`. Package the tested Docker image as `server-image.tar.gz` with `server-image.sha256`, place it and the launcher, scripts, WSL config and worker sources in `installer/payload/`, then run `installer/build.ps1` on Windows with WiX 6.0.2. CI builds and exercises the service image and verifies silent MSI installation and removal without provisioning its runner.

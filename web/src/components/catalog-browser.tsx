@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { availabilityLabels, hubCompatibility, orderHubModels, orderRecipes } from "@/lib/catalog-order";
+import { availabilityLabels, compatibilityMessage, hubCompatibility, orderHubModels, orderRecipes } from "@/lib/catalog-order";
 import { api, post, capabilityLabels, errorMessage, mib, phaseLabels, type HubModel, type Recipe, type Status } from "@/lib/api";
 
 const categories = [
@@ -50,7 +50,6 @@ export function CatalogBrowser({ recipes, status, busy, active, onPreview, onUse
       </div>
     </div>
     {available.length > 0 && <section className="space-y-4" aria-label="可安裝模型">
-      <h2 className="text-sm font-medium">模型 · {available.length}</h2>
       <div className="grid gap-4 md:grid-cols-2">{available.slice(0, visibleCount).map(recipe => {
         const deployment = status?.deployments.find(d => d.recipe_id === recipe.id);
         return <Card key={recipe.id}><CardContent className="flex h-full flex-col gap-4 pt-5">
@@ -141,8 +140,7 @@ function HubResults({ category, query, recipes, status, busy, active, onPreview,
     <div className="grid gap-4 md:grid-cols-2">{orderHubModels(visibleModels, allRecipes, status).map(model => { const knownRecipe = allRecipes.find(r => r.hf_repo === model.id); const compatibility = hubCompatibility(model, intel); const deployment = status?.deployments.find(d => d.recipe_id === knownRecipe?.id); return <Card key={model.id} data-hub-model={model.id}><CardContent className="flex h-full flex-col gap-4 pt-5">
       <a href={model.source_url} target="_blank" rel="noreferrer" className="flex min-w-0 items-start justify-between gap-3 text-sm font-medium"><span className="break-all">{model.id}</span><ArrowUpRight className="size-4 shrink-0" /></a>
       <div className="flex flex-wrap gap-2">{model.pipeline_tag && <Badge variant="secondary" className="max-w-full whitespace-normal break-all">{capabilityLabels[model.pipeline_tag] || model.pipeline_tag}</Badge>}{model.gated && <Badge variant="outline">需接受授權</Badge>}</div>
-      {!knownRecipe && <p className="text-xs text-muted-foreground">{compatibilityErrors[model.id] || model.check?.state === "unsupported" ? "目前無法安裝" : model.check?.state === "retry" ? "暫時無法取得模型資料" : compatibility.checkable ? "" : compatibility.label}</p>}
-      {compatibilityErrors[model.id] && <p role="alert" className="break-words text-xs text-muted-foreground">{compatibilityErrors[model.id]}</p>}
+      {!knownRecipe && <p role={compatibilityErrors[model.id] ? "alert" : undefined} className="text-xs text-muted-foreground">{!compatibility.checkable ? compatibility.label : compatibilityErrors[model.id] || model.check?.reason ? compatibilityMessage(compatibilityErrors[model.id] || model.check?.reason || "") : model.check?.state === "retry" ? "暫時無法取得模型資料" : "相容性待確認"}</p>}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{new Intl.NumberFormat("zh-TW", { notation: "compact" }).format(model.downloads || 0)} 次下載</span>{knownRecipe ? <Button size="sm" disabled={busy || (!!deployment && ["installing", "starting", "stopping"].includes(deployment.phase))} onClick={() => deployment?.ready ? onUse(knownRecipe.id) : onPreview(knownRecipe)}>{deployment?.ready ? <><Play />使用</> : deployment?.installed ? <><Play />啟動</> : <><Download />安裝</>}</Button> : compatibility.checkable && model.check?.state !== "unsupported" && <Button size="sm" variant="outline" disabled={busy || !!resolving} onClick={() => void resolve(model)}>{resolving === model.id ? <><LoaderCircle className="motion-safe:animate-spin" />準備安裝</> : compatibilityErrors[model.id] ? "重試安裝" : "安裝"}</Button>}</div>
     </CardContent></Card>; })}</div>
     <div ref={sentinel} className="flex min-h-20 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground" aria-live="polite">

@@ -13,6 +13,22 @@ func fixtureModel() (hubDetails, modelConfig) {
 	json.Unmarshal([]byte(`{"id":"example/Qwen-small","sha":"1111111111111111111111111111111111111111","safetensors":{"total":600000000},"siblings":[{"rfilename":"model.safetensors","size":1200000000},{"rfilename":"tokenizer.json","size":100},{"rfilename":"tokenizer_config.json","size":100}],"cardData":{"license":"apache-2.0"}}`), &meta)
 	return meta, modelConfig{Architectures: []string{"Qwen3ForCausalLM"}, Context: 32768}
 }
+
+func TestNVFP4ExplainsRuntimeRequirementBeforeUnknownArchitecture(t *testing.T) {
+	meta, cfg := fixtureModel()
+	cfg.Architectures = []string{"Qwen3_5MoeForConditionalGeneration"}
+	cfg.Quantization = map[string]any{"quant_method": "modelopt", "quant_algo": "NVFP4"}
+	_, err := buildRecipe(meta, cfg, false)
+	if err == nil || !strings.Contains(err.Error(), "Blackwell") || !strings.Contains(err.Error(), "memory") {
+		t.Fatalf("missing hardware and runtime explanation: %v", err)
+	}
+	// Other unsupported architectures do not inherit an NVFP4 diagnosis.
+	cfg.Quantization = nil
+	_, err = buildRecipe(meta, cfg, false)
+	if err == nil || strings.Contains(err.Error(), "NVFP4") {
+		t.Fatalf("incorrect format diagnosis: %v", err)
+	}
+}
 func TestSharedRecipeCompatibilityAndResourceBounds(t *testing.T) {
 	meta, cfg := fixtureModel()
 	recipe, err := buildRecipe(meta, cfg, false)

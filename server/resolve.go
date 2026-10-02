@@ -26,13 +26,14 @@ var chatArchitectures = map[string]bool{
 }
 
 type hubDetails struct {
-	Library  string `json:"library_name"`
-	ID       string `json:"id"`
-	SHA      string `json:"sha"`
-	Gated    any    `json:"gated"`
-	Private  bool   `json:"private"`
-	Pipeline string `json:"pipeline_tag"`
-	Card     struct {
+	Downloads int64  `json:"downloads"`
+	Library   string `json:"library_name"`
+	ID        string `json:"id"`
+	SHA       string `json:"sha"`
+	Gated     any    `json:"gated"`
+	Private   bool   `json:"private"`
+	Pipeline  string `json:"pipeline_tag"`
+	Card      struct {
 		License string `json:"license"`
 	} `json:"cardData"`
 	Safetensors struct {
@@ -135,6 +136,13 @@ func buildRecipe(meta hubDetails, cfg modelConfig, intel bool) (Recipe, error) {
 	}
 	if len(cfg.AutoMap) > 0 {
 		return fail("This model requires repository code; no reviewed runtime is available.")
+	}
+	if quantization, ok := cfg.Quantization.(map[string]any); ok && !intel {
+		algorithm, _ := quantization["quant_algo"].(string)
+		method, _ := quantization["quant_method"].(string)
+		if strings.EqualFold(algorithm, "NVFP4") || strings.EqualFold(method, "modelopt_fp4") {
+			return fail("NVFP4 requires a Blackwell-compatible inference runtime. This store does not provide an NVFP4 recipe yet; model memory must also fit the GPU.")
+		}
 	}
 	if len(cfg.Architectures) != 1 {
 		return fail("The model architecture is not supported by a shared recipe yet.")
@@ -298,6 +306,7 @@ func (a *App) resolveRepository(ctx context.Context, repo string, intel bool) (R
 	if err = a.manager.catalog.add(r); err != nil {
 		return Recipe{}, err
 	}
+	_ = a.manager.catalog.updateDownloads(map[string]int64{repo: meta.Downloads})
 	r, _ = a.manager.recipeByID(r.ID)
 	return r, nil
 }

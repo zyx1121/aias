@@ -14,7 +14,7 @@ services:
     build:
       context: .
       dockerfile: server/Dockerfile
-    image: ${AIAS_IMAGE:-aias-server:0.3.0-dev.6}
+    image: ${AIAS_IMAGE:-aias-server:0.3.0-dev.7}
     restart: unless-stopped
     # tini as PID 1 reaps decoder children that are killed after their parent.
     init: true
@@ -133,7 +133,7 @@ services:
 
   image:
     build: ./image
-    image: aias-image:0.3.0-dev.6
+    image: aias-image:0.3.0-dev.7
     profiles: [engine]
     gpus: all
     environment:

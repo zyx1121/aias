@@ -147,7 +147,7 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 	case path == "hub/resolve" && r.Method == "POST":
 		a.resolveHub(w, r)
 	case path == "recipes" && r.Method == "GET":
-		jsonReply(w, 200, map[string]any{"schema_version": "v1", "recipes": a.manager.catalog.all()})
+		jsonReply(w, 200, map[string]any{"schema_version": "v1", "recipes": a.manager.catalog.all(), "downloads": a.manager.catalog.downloads()})
 	case path == "hub" && r.Method == "GET":
 		a.hub(w, r)
 	case path == "plan" && r.Method == "POST":
