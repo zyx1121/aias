@@ -24,7 +24,7 @@ export class AppManager {
   constructor(readonly options: Options) {
     mkdirSync(options.state, {recursive: true});
     const file = join(options.state, "applications.json");
-    if (existsSync(file)) for (const row of JSON.parse(readFileSync(file, "utf8")) as Entry[]) if (getRecipe(row.id)) this.entries.set(row.id, {...row, phase: "stopped"});
+    if (existsSync(file)) for (const row of JSON.parse(readFileSync(file, "utf8")) as Entry[]) if (getRecipe(row.id)) this.entries.set(row.id, {...row, phase: row.desired || activePhases.has(row.phase) ? "stopping" : "stopped"});
   }
   list() { return catalog.map(recipe => ({...recipe, ...(this.entries.get(recipe.id) ?? {phase: "stopped", installed: false}), active_requests: this.running.get(recipe.id)?.active ?? 0})); }
   exclusive<T>(work: () => Promise<T>): Promise<T> {
@@ -102,13 +102,24 @@ export class AppManager {
   }
   async restore() {
     const rows = [...this.entries.values()];
+    // Windows startup tasks can begin before Docker and the model service are ready.
+    const deadline = Date.now() + 120000;
+    while (rows.length && !this.closing) {
+      try { await this.options.engine.memoryBudget(); await this.options.modelState(); break; }
+      catch {
+        if (Date.now() >= deadline) break;
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+    if (this.closing) { this.restoring = false; return; }
     const recoverable: Entry[] = [];
     for (const row of rows) {
-      try { await this.options.engine.stop(row.id); recoverable.push(row); }
+      try { await this.options.engine.stop(row.id); this.phase(row.id, "stopped"); recoverable.push(row); }
       catch { this.phase(row.id, "stopping", "請確認應用執行環境後重試停止。"); }
     }
     this.restoring = false;
-    for (const row of recoverable) if (row.desired && row.installed) await this.start(row.id).catch(() => this.phase(row.id, "error", "資源不足，請稍後啟動。"));
+    if (this.closing) return;
+    for (const row of recoverable) if (row.desired && row.installed) await this.start(row.id).catch(error => this.phase(row.id, "error", error instanceof Error ? error.message : "請稍後重試啟動。"));
   }
   async reconcile() {
     if (this.closing || this.restoring || this.reconciling) return;

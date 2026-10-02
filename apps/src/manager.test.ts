@@ -87,9 +87,13 @@ test("restart removes owned stale containers before accepting starts and preserv
   writeFileSync(join(f.state, "applications.json"), JSON.stringify([{id: "magicprompt", desired: true, installed: true, version: "2", phase: "ready"}]));
   const restored = new AppManager(f.manager.options);
   let release!: () => void; let stops = 0;
+  let dependencyChecks = 0;
+  f.engine.memoryBudget = async () => { if (++dependencyChecks === 1) throw new Error("Docker is starting"); return 65536; };
   f.engine.stop = async () => { if (++stops === 1) await new Promise<void>(resolve => {release = resolve;}); };
   const restoring = restored.restore();
+  assert.equal(restored.reservation(), 4096);
   await assert.rejects(restored.start("anime-background"), /正在恢復應用狀態/);
+  await until(() => !!release);
   release(); await restoring;
   await until(() => restored.entries.get("magicprompt")!.phase === "ready");
   assert.equal(restored.entries.get("magicprompt")!.desired, true);
