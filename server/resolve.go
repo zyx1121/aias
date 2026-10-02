@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
 
 var repoPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$`)
@@ -24,6 +26,7 @@ var chatArchitectures = map[string]bool{
 }
 
 type hubDetails struct {
+	Library  string `json:"library_name"`
 	ID       string `json:"id"`
 	SHA      string `json:"sha"`
 	Gated    any    `json:"gated"`
@@ -41,10 +44,11 @@ type hubDetails struct {
 	} `json:"siblings"`
 }
 type modelConfig struct {
-	Architectures []string       `json:"architectures"`
-	AutoMap       map[string]any `json:"auto_map"`
-	Quantization  any            `json:"quantization_config"`
-	Context       int            `json:"max_position_embeddings"`
+	AlternativeQuantization any            `json:"quantization"`
+	Architectures           []string       `json:"architectures"`
+	AutoMap                 map[string]any `json:"auto_map"`
+	Quantization            any            `json:"quantization_config"`
+	Context                 int            `json:"max_position_embeddings"`
 }
 
 func resolvedID(repo string) string {
@@ -70,11 +74,39 @@ func validResolvedRecipe(r Recipe, intel bool) bool {
 	return r.Context > 0 && ((intel && r.Engine == "openvino" && strings.HasPrefix(r.HFRepo, "OpenVINO/") && hasCapability(r, "chat")) || (!intel && r.Engine == "vllm"))
 }
 
+type hubFetchError struct {
+	message string
+	retry   time.Duration
+}
+
+func (e *hubFetchError) Error() string { return e.message }
+
+var hubResetDelay = regexp.MustCompile(`(?:^|;)\s*t=([0-9]+)`)
+
+func hubRetryDelay(header http.Header) time.Duration {
+	seconds, _ := strconv.Atoi(header.Get("Retry-After"))
+	if seconds <= 0 {
+		if date, err := http.ParseTime(header.Get("Retry-After")); err == nil {
+			seconds = int(time.Until(date).Seconds()) + 1
+		}
+	}
+	if seconds <= 0 {
+		if match := hubResetDelay.FindStringSubmatch(header.Get("RateLimit")); len(match) > 1 {
+			seconds, _ = strconv.Atoi(match[1])
+			seconds++
+		}
+	}
+	if seconds <= 0 {
+		seconds = 60
+	}
+	return time.Duration(min(seconds, 600)) * time.Second
+}
+
 func (a *App) hubJSON(ctx context.Context, target string, out any) error {
 	req, _ := http.NewRequestWithContext(ctx, "GET", target, nil)
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return errors.New("Hugging Face is temporarily unavailable")
+		return &hubFetchError{"Hugging Face is temporarily unavailable", 10 * time.Second}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -84,9 +116,9 @@ func (a *App) hubJSON(ctx context.Context, target string, out any) error {
 		case 404:
 			return errors.New("The required model configuration was not found. This repository may use another weight format or pipeline.")
 		case 429:
-			return errors.New("Hugging Face rate limit reached. Try checking this model again later.")
+			return &hubFetchError{"Hugging Face rate limit reached. The scan will retry.", hubRetryDelay(resp.Header)}
 		default:
-			return errors.New("Hugging Face is temporarily unavailable. Try checking this model again later.")
+			return &hubFetchError{"Hugging Face is temporarily unavailable. Try checking this model again later.", 10 * time.Second}
 		}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20+1))
@@ -109,6 +141,12 @@ func buildRecipe(meta hubDetails, cfg modelConfig, intel bool) (Recipe, error) {
 	}
 	arch := cfg.Architectures[0]
 	chat, whisper := chatArchitectures[arch], arch == "WhisperForConditionalGeneration"
+	if chat && meta.Pipeline != "" && meta.Pipeline != "text-generation" && meta.Pipeline != "conversational" {
+		return fail("The model task is not chat. Embeddings, rerankers and other tasks need their own runtime recipe.")
+	}
+	if !intel && (meta.Library == "mlx" || cfg.AlternativeQuantization != nil) {
+		return fail("MLX and alternative quantization layouts need a different runtime recipe.")
+	}
 	if !chat && !whisper {
 		return fail("The model architecture is not supported by a shared recipe yet.")
 	}
@@ -203,22 +241,34 @@ func (a *App) resolveHub(w http.ResponseWriter, req *http.Request) {
 		apiError(w, 400, errors.New("invalid Hugging Face repository"))
 		return
 	}
+	r, err := a.resolveRepository(req.Context(), body.Repo, nativeBackend())
+	if err != nil {
+		apiError(w, 422, err)
+		return
+	}
+	jsonReply(w, 200, map[string]any{"recipe": r})
+}
+
+func (a *App) resolveRepository(ctx context.Context, repo string, intel bool) (Recipe, error) {
+	if !repoPattern.MatchString(repo) {
+		return Recipe{}, errors.New("invalid Hugging Face repository")
+	}
 	for _, r := range a.manager.catalog.all() {
-		if r.HFRepo == body.Repo {
-			jsonReply(w, 200, map[string]any{"recipe": r})
-			return
+		if r.HFRepo == repo {
+			return r, nil
 		}
 	}
 	var meta hubDetails
-	if err := a.hubJSON(req.Context(), "https://huggingface.co/api/models/"+body.Repo+"?blobs=true", &meta); err != nil {
-		apiError(w, 502, err)
-		return
+	if err := a.hubJSON(ctx, "https://huggingface.co/api/models/"+repo+"?blobs=true", &meta); err != nil {
+		return Recipe{}, err
 	}
-	if meta.ID != body.Repo || !revisionPattern.MatchString(meta.SHA) {
-		apiError(w, 400, errors.New("invalid model identity or revision"))
-		return
+	if meta.ID != repo || !revisionPattern.MatchString(meta.SHA) {
+		return Recipe{}, errors.New("invalid model identity or revision")
 	}
-	base := "https://huggingface.co/" + body.Repo + "/resolve/" + url.PathEscape(meta.SHA) + "/"
+	if meta.Private || (meta.Gated != nil && meta.Gated != false) {
+		return Recipe{}, errors.New("This model requires Hugging Face access approval.")
+	}
+	base := "https://huggingface.co/" + repo + "/resolve/" + url.PathEscape(meta.SHA) + "/"
 	var r Recipe
 	var err error
 	imageModel := false
@@ -229,23 +279,25 @@ func (a *App) resolveHub(w http.ResponseWriter, req *http.Request) {
 	}
 	if imageModel {
 		var index map[string]json.RawMessage
-		if err = a.hubJSON(req.Context(), base+"model_index.json", &index); err == nil {
-			r, err = buildImageRecipe(meta, index, nativeBackend())
+		if err = a.hubJSON(ctx, base+"model_index.json", &index); err == nil {
+			r, err = buildImageRecipe(meta, index, intel)
 		}
 	} else {
 		var cfg modelConfig
-		if err = a.hubJSON(req.Context(), base+"config.json", &cfg); err == nil {
-			r, err = buildRecipe(meta, cfg, nativeBackend())
+		if err = a.hubJSON(ctx, base+"config.json", &cfg); err == nil {
+			r, err = buildRecipe(meta, cfg, intel)
 		}
 	}
-	if err != nil {
-		apiError(w, 422, err)
-		return
+	if err == nil && !imageModel {
+		err = a.validateRepositoryFiles(ctx, meta, r, intel)
 	}
+	if err != nil {
+		return Recipe{}, err
+	}
+	r.Maturity = "compatible"
 	if err = a.manager.catalog.add(r); err != nil {
-		apiError(w, 500, err)
-		return
+		return Recipe{}, err
 	}
 	r, _ = a.manager.recipeByID(r.ID)
-	jsonReply(w, 200, map[string]any{"recipe": r})
+	return r, nil
 }

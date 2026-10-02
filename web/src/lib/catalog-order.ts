@@ -21,7 +21,8 @@ export function orderHubModels(models: HubModel[], recipes: Recipe[], status: St
   const rank = (model: HubModel) => {
     const recipe = byRepo.get(model.id);
     if (recipe) return recipeRank(recipe, status);
-    if (model.gated) return 6;
+    if (model.gated) return 7;
+    if (model.check?.state === "unsupported") return 6;
     return hubCompatibility(model, status?.gpu?.backend === "openvino").checkable ? 4 : 5;
   };
   return [...models].sort((a, b) => rank(a) - rank(b));
@@ -37,5 +38,5 @@ export function hubCompatibility(model: HubModel, intel = false): { checkable: b
 
 export function hubCandidates(models: HubModel[], recipes: Recipe[], intel = false): HubModel[] {
   const known = new Set(recipes.map(recipe => recipe.hf_repo));
-  return models.filter(model => known.has(model.id) || hubCompatibility(model, intel).checkable);
+  return models.filter(model => known.has(model.id) || (model.check?.state !== "unsupported" && hubCompatibility(model, intel).checkable));
 }

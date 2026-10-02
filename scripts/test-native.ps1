@@ -10,6 +10,7 @@ try {
   $env:AIAS_STATE = "$testDir\state"
   $env:AIAS_OUT = "$testDir\out"
   $env:AIAS_WEB = "$AppDir\web"
+  $env:AIAS_CATALOG_SCAN = 'off'
   $env:AIAS_LISTEN = '127.0.0.1:11842'
   $env:AIAS_OPENVINO_PROBE = "$testDir\openvino.json"
   $env:AIAS_PYTHON = "$AppDir\runtime\python.exe"
