@@ -24,6 +24,8 @@ services:
       NVIDIA_DRIVER_CAPABILITIES: utility
       AIAS_COMPOSE: /opt/aias/compose.yaml
       AIAS_PUBLIC_DOMAIN: ${AIAS_PUBLIC_DOMAIN:-}
+      AIAS_ADMIN_USERNAME: ${AIAS_ADMIN_USERNAME:-user}
+      AIAS_ADMIN_PASSWORD: ${AIAS_ADMIN_PASSWORD:-user}
       AIAS_HARDWARE_FILE: /host/hardware.json
       # VRAM budget = card - desktop reserve - safety margin (mcp/vram.py).
       AIAS_DESKTOP_RESERVE_MIB: ${AIAS_DESKTOP_RESERVE_MIB:-1024}
@@ -36,7 +38,7 @@ services:
       - /opt/aias/host:/host:ro
       - hf-cache:/root/.cache/huggingface
       - ollama:/ollama:ro
-      # Measured model footprints, pins and which Ollama models aias loaded.
+      # Account credentials, private keys and durable model deployment intent.
       - aias-state:/state
       # Downloaded audio and its decoded WAV, shared with the decoder.
       - audio-work:/work
