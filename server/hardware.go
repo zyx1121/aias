@@ -42,6 +42,8 @@ func hardwareInventory(path, stateDir string, gpu GPU) map[string]any {
 	free := int64(disk.Bavail) * disk.Bsize
 	virtualFree := free
 	hostVerified := false
+	var hostTotal, hostFree int64
+	var hostDevice string
 	if disks, ok := host["disks"].([]any); ok {
 		for _, entry := range disks {
 			if d, ok := entry.(map[string]any); ok && d["device"] == host["data_drive"] {
@@ -50,6 +52,11 @@ func hardwareInventory(path, stateDir string, gpu GPU) map[string]any {
 						free = int64(f)
 					}
 					hostVerified = true
+					hostFree = int64(f)
+					hostDevice, _ = d["device"].(string)
+					if total, ok := d["total_bytes"].(float64); ok {
+						hostTotal = int64(total)
+					}
 				}
 			}
 		}
@@ -66,5 +73,5 @@ func hardwareInventory(path, stateDir string, gpu GPU) map[string]any {
 	if npu == nil {
 		npu = []any{}
 	}
-	return map[string]any{"host": host, "cpu": cpu, "ram": ram, "runtime_ram": linuxMemory(), "gpu": gpu, "npu": npu, "storage": map[string]any{"free_bytes": free, "virtual_free_bytes": virtualFree, "total_bytes": int64(disk.Blocks) * disk.Bsize, "host_verified": hostVerified}, "backends": []map[string]any{{"id": "nvidia-cuda", "available": gpu.Total > 0}, {"id": "intel-openvino", "available": false, "reason": "Backend planned; hardware validation required."}, {"id": "cpu", "available": false, "reason": "Backend planned."}}}
+	return map[string]any{"host": host, "cpu": cpu, "ram": ram, "runtime_ram": linuxMemory(), "gpu": gpu, "npu": npu, "storage": map[string]any{"free_bytes": free, "virtual_free_bytes": virtualFree, "total_bytes": int64(disk.Blocks) * disk.Bsize, "host_verified": hostVerified, "host_total_bytes": hostTotal, "host_free_bytes": hostFree, "host_device": hostDevice}, "backends": []map[string]any{{"id": "nvidia-cuda", "available": gpu.Total > 0}, {"id": "intel-openvino", "available": false, "reason": "Backend planned; hardware validation required."}, {"id": "cpu", "available": false, "reason": "Backend planned."}}}
 }

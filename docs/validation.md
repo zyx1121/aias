@@ -25,6 +25,12 @@ The node and wildcard model domains use trusted HTTPS through the gateway. Publi
 - Nemotron processed the public Whisper JFK fixture through the isolated upload decoder: 11 seconds of audio, one speaker, three RTTM intervals, 2.51 seconds of inference. A preceding attempt with insufficient burst capacity was correctly refused.
 - Safari verified Hugging Face search with supported and unsupported results, the hardware dialog, light and dark themes, and a 320 px responsive viewport without horizontal overflow. The hardware dialog fits within 288 px.
 
+## Store browsing and status follow-up
+
+The updated Go Hub adapter preserves search and category filters across cursor pages. Regression tests cover opaque cursor encoding, last-page termination, rejected inputs, rate limits, malformed responses, foreign continuation URLs, and reviewed-recipe mapping. Hardware tests verify that Windows disk totals and free space remain distinct from the WSL filesystem and the scheduler's conservative free-space limit.
+
+Safari loaded 24, 48, and 72 unique Hub results by scrolling, and image and audio categories filtered both installable recipes and live Hub results. The status tab shows accessible usage rings with used and total capacity, while each navigation item changes the page heading and description. The new app mark and navigation use shared tooltip bubbles. The footer corners and repetitive machine-specific copy were removed. The store and status layouts fit Safari's 320 px responsive viewport, in light and dark themes.
+
 ## Not yet validated
 
 A clean Windows machine without WSL, actual reboot continuation, Intel/NPU/CPU execution, and RTX 50-series AudioCraft. The development MSI is unsigned. Successful upgrade on king is not evidence of a fresh-machine reboot test. All recipes remain experimental, since one GPU is not a compatibility matrix.
