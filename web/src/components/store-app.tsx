@@ -91,9 +91,21 @@ export function StoreApp() {
   }
 
   async function preview(recipe: Recipe) {
+    if (busy) return;
     setRecipes(previous => previous.some(item => item.id === recipe.id) ? previous : [...previous, recipe]);
-    setPlanRecipe(recipe); setPlan(null); setError("");
-    try { setPlan(await post<Plan>("plan", { recipe_id: recipe.id })); } catch (e) { setError(errorMessage(e)); }
+    setBusy(true); setError("");
+    try {
+      const nextPlan = await post<Plan>("plan", { recipe_id: recipe.id });
+      if (nextPlan.fits) {
+        const installed = status?.deployments.find(d => d.recipe_id === recipe.id)?.installed;
+        await (installed ? post(`deployments/${recipe.id}/start`, { evict: false }) : post("install", { recipe_id: recipe.id, start: true, evict: false }));
+        setPlanRecipe(null); setView("models");
+        await refresh();
+      } else {
+        setPlanRecipe(recipe); setPlan(nextPlan);
+      }
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setBusy(false); }
   }
 
   async function install(start: boolean, evict: boolean) {
@@ -126,7 +138,7 @@ export function StoreApp() {
       {view === "status" && <StatusPanel status={status} connected={connected} onLogout={() => void action(async () => { await api("session", { method: "DELETE" }); setAuthenticated(false); setStatus(null); setConnected(null); }, false)} />}
     </>}
 
-    <Dialog open={!!planRecipe} onOpenChange={open => { if (!open) setPlanRecipe(null); }}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>{planRecipe?.title}</DialogTitle><DialogDescription>確認這次安裝與啟動所需的資源。</DialogDescription></DialogHeader>{!plan ? <p className="flex items-center gap-2 py-6 text-sm"><LoaderCircle className="size-4 animate-spin" />正在計算資源</p> : <div className="space-y-5"><dl className="grid grid-cols-2 gap-4 text-sm"><div><dt className="text-xs text-muted-foreground">{planRecipe?.engine === "openvino" ? "模型記憶體" : "模型 VRAM"}</dt><dd className="mt-1 font-mono">{mib(plan.need_mib)}</dd></div><div><dt className="text-xs text-muted-foreground">目前可用預算</dt><dd className="mt-1 font-mono">{mib(Math.max(0, plan.free_mib))}</dd></div><div><dt className="text-xs text-muted-foreground">預估磁碟需求</dt><dd className="mt-1 font-mono">{mib(plan.disk_mib)}</dd></div><div><dt className="text-xs text-muted-foreground">授權</dt><dd className="mt-1 break-words">{planRecipe?.license}</dd></div></dl>{plan.fits ? <p className="flex items-center gap-2 text-sm"><Check className="size-4" />目前資源足夠。</p> : plan.can_fit ? <div className="rounded-lg border p-3 text-sm"><p>需要先停止以下模型：</p><p className="mt-2 font-mono text-xs">{plan.evict.join("、")}</p></div> : <p className="text-sm text-muted-foreground">{plan.reason}</p>}<a href={`https://huggingface.co/${planRecipe?.hf_repo}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-muted-foreground underline">閱讀模型卡與授權<ArrowUpRight className="size-3" /></a></div>}<DialogFooter>{planRecipe && !status?.deployments.find(d => d.recipe_id === planRecipe.id)?.installed && <Button variant="outline" disabled={!plan || busy} onClick={() => void install(false, false)}>僅安裝</Button>}<Button disabled={!plan?.can_fit || busy} onClick={() => void install(true, !plan?.fits)}>{busy ? "處理中" : !plan?.fits && plan?.can_fit ? "停止上述模型並啟動" : "安裝並啟動"}</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={!!planRecipe} onOpenChange={open => { if (!open) setPlanRecipe(null); }}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>{planRecipe?.title}</DialogTitle><DialogDescription>確認這次安裝與啟動所需的資源。</DialogDescription></DialogHeader>{!plan ? <p className="flex items-center gap-2 py-6 text-sm"><LoaderCircle className="size-4 animate-spin" />正在計算資源</p> : <div className="space-y-5"><dl className="grid grid-cols-2 gap-4 text-sm"><div><dt className="text-xs text-muted-foreground">{planRecipe?.engine === "openvino" ? "模型記憶體" : "模型 VRAM"}</dt><dd className="mt-1 font-mono">{mib(plan.need_mib)}</dd></div><div><dt className="text-xs text-muted-foreground">目前可用預算</dt><dd className="mt-1 font-mono">{mib(Math.max(0, plan.free_mib))}</dd></div><div><dt className="text-xs text-muted-foreground">預估磁碟需求</dt><dd className="mt-1 font-mono">{mib(plan.disk_mib)}</dd></div><div><dt className="text-xs text-muted-foreground">授權</dt><dd className="mt-1 break-words">{planRecipe?.license}</dd></div></dl>{plan.fits ? <p className="flex items-center gap-2 text-sm"><Check className="size-4" />目前資源足夠。</p> : plan.can_fit ? <div className="rounded-lg border p-3 text-sm"><p>需要先停止以下模型：</p><p className="mt-2 font-mono text-xs">{plan.evict.join("、")}</p></div> : <p className="text-sm text-muted-foreground">{plan.reason}</p>}<a href={`https://huggingface.co/${planRecipe?.hf_repo}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-muted-foreground underline">閱讀模型卡與授權<ArrowUpRight className="size-3" /></a></div>}<DialogFooter>{planRecipe && !status?.deployments.find(d => d.recipe_id === planRecipe.id)?.installed && <Button variant="outline" disabled={!plan || busy} onClick={() => void install(false, false)}>僅安裝</Button>}<Button disabled={!plan?.can_fit || busy} onClick={() => void install(true, !plan?.fits)}>{busy ? "處理中" : !plan?.fits && plan?.can_fit ? "停止上述模型並啟動" : status?.deployments.find(d => d.recipe_id === planRecipe?.id)?.installed ? "啟動" : "安裝並啟動"}</Button></DialogFooter></DialogContent></Dialog>
   </TaskShell>;
 }
 

@@ -19,20 +19,20 @@ AIAS turns an NVIDIA or Intel Windows PC into a local model host. Browse Hugging
 
 ```json
 GET /health
-{"backend":"go","ok":true,"version":"0.3.0-dev.4"}
+{"backend":"go","ok":true,"version":"0.3.0-dev.5"}
 ```
 
 ## What it does
 
 - **Install a Windows host** with one MSI. NVIDIA uses resumable WSL provisioning, Docker, and CUDA containers. Intel uses a bundled Windows OpenVINO runtime with direct Arc GPU access. Model runtimes download on demand.
 - **Inspect hardware** including Windows CPU, GPU, NPU candidates, memory, disks, and the memory and disk limits available to the selected runtime.
-- **Browse Hugging Face** by chat, image, or audio category, with search and continuous loading, and install supported recipes. The bundled catalog starts with 32 NVIDIA and 18 Intel recipes, with pinned Hugging Face revisions. A background scanner expands it automatically from Hugging Face in batches of up to 1,500 candidates. Ready models and recipes that fit current resources appear first. The default Hub view shows recipe candidates for the active runtime; full Hub browsing remains available. Unchecked candidates, unsupported tasks, required formats, and hardware capacity are shown separately. Shared recipes cover additional chat, Whisper, Stable Diffusion, and SDXL repositories before installation.
+- **Browse Hugging Face** by chat, image, or audio category, with search and continuous loading, and install supported recipes. The bundled catalog starts with 32 NVIDIA and 18 Intel recipes, with pinned Hugging Face revisions. A background scanner expands it automatically from Hugging Face in batches of up to 1,500 candidates. Ready models and recipes that fit current resources appear first. The default store shows its prepared catalog; full Hub browsing remains available. Choosing an additional Hub model prepares its recipe internally before installation. Hardware capacity stays visible. Shared recipes cover additional chat, Whisper, Stable Diffusion, and SDXL repositories before installation.
 - **Share resources** between multiple models. Admission checks GPU, RAM, disk, pending starts and downloads; models serving requests are protected from eviction. Idle models are stopped only after explicit approval of a resource plan.
 - **Use models** through streaming chat, text/image generation, music/sound generation, transcription, standalone diarization, HTTP APIs, and local MCP management.
 
 ## Deploy
 
-Download `aias-0.3.0-dev.4-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.3.0-dev.4). This development build is unsigned. It targets an administrator account on Windows 11 x64 with a supported NVIDIA or Intel GPU, a current Windows driver, and sufficient disk space for the selected recipes. NVIDIA execution additionally requires WSL 2.
+Download `aias-0.3.0-dev.5-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.3.0-dev.5). This development build is unsigned. It targets an administrator account on Windows 11 x64 with a supported NVIDIA or Intel GPU, a current Windows driver, and sufficient disk space for the selected recipes. NVIDIA execution additionally requires WSL 2.
 
 Run the MSI. Its launcher requests elevation and inspects hardware, selects the matching inference runtime, and starts the Go service and static Next.js app. If WSL needs a restart, setup registers a continuation task for the installing user. Open **AIAS** from the Start menu to continue setup or open the local login page.
 
@@ -41,7 +41,7 @@ The MSI contains the prebuilt service image, native Go executable, static web ap
 For unattended installation, install the files and then provision under the Windows account that owns the WSL distro:
 
 ```powershell
-msiexec /i aias-0.3.0-dev.4-x64.msi /qn /norestart
+msiexec /i aias-0.3.0-dev.5-x64.msi /qn /norestart
 & "$env:ProgramFiles\AIAS Store\scripts\install.ps1"
 ```
 
@@ -51,7 +51,7 @@ Public access requires a TLS gateway and an explicit node domain. See [network s
 
 ## Use
 
-1. Open AIAS, choose a supported recipe, and inspect its resource plan. Confirm the listed evictions only when you want those models stopped.
+1. Open AIAS and choose Install or Start. When resources fit, the model starts using automatic defaults. If another model must stop first, confirm the listed resource plan. Manual runtime tuning belongs to advanced administration, not the ordinary launch flow.
 2. Inspect runtime memory and disk usage in **Status**. Copy the inference API key directly from this page. Select a ready model in **Workspace**. Its capabilities determine whether chat, image, or audio controls appear.
 3. Sign in with the development account `user` / `user`. Management requires a browser session. Applications use the single inference key, which cannot install or stop models. In **Models**, copy an endpoint or its ready-to-run curl test command. Audio upload commands require an `audio.wav` file; image commands save JSON to `image-response.json`; audio generation returns an asynchronous job.
 
@@ -84,7 +84,7 @@ For NVIDIA, set node configuration in `/opt/aias/.env` inside WSL. For Intel, se
 | Setting | Purpose | Default |
 |---|---|---|
 | `AIAS_PUBLIC_DOMAIN` | Allowed node hostname and single-label model subdomains | Local access only |
-| `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.3.0-dev.4` |
+| `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.3.0-dev.5` |
 | `AIAS_STATE` | Service state, account hash, session signing secret and inference key | `/state` |
 | `AIAS_HARDWARE_FILE` | Windows inventory, refreshed by `aias-hardware` | `/host/hardware.json` |
 | `AIAS_AUDIO_WORK` | Shared bounded audio decoding workspace | `/work` |
@@ -97,11 +97,11 @@ The scheduler reserves 1,024 MiB for the desktop and 512 MiB as a safety margin.
 
 The first service start begins a metadata scan. Three bounded workers check candidate repositories for the active runtime, pin revisions, and validate the architecture, quantization, weight files, tokenizer, and default chat template. Compatible recipes enter the persistent catalog immediately. The scanner does not download model weights, start a model, or evict an existing deployment.
 
-The store shows scan progress and supports pause/resume. Closing the browser does not stop a server scan. A service restart resumes pending work; completed batches continue from saved discovery cursors on the next daily run. `AIAS_CATALOG_SCAN=off` disables automatic starts while retaining the manual controls. Authenticated `GET`, `POST` and `DELETE /api/v1/hub/scan` read, start/resume, and pause a batch. POST accepts `{"limit":1500}`, with a maximum of 5,000 candidates per run and 20,000 stored results per node.
+Catalog checks run in the background. The store exposes install, start, and use actions; it does not expose scanner controls or recipe diagnostics. Models that fit start directly after an internal resource plan. Stopping another model still requires confirming the resource plan. Closing the browser does not stop a server scan. A service restart resumes pending work; completed batches continue from saved discovery cursors on the next daily run. `AIAS_CATALOG_SCAN=off` disables automatic starts while retaining the manual controls. Authenticated `GET`, `POST` and `DELETE /api/v1/hub/scan` read, start/resume, and pause a batch. POST accepts `{"limit":1500}`, with a maximum of 5,000 candidates per run and 20,000 stored results per node.
 
 Compatible revisions remain pinned. Rejections are cached for seven days; temporary failures can be retried after ten minutes when encountered again. Requests respect a separate anonymous API budget and retry temporary errors, including rate limits. Reasons remain visible in full Hub browsing. Embedding/ranking tasks, MLX layouts, missing weight shards, missing chat templates, and custom tokenizer code cannot qualify as chat recipes merely by carrying a `text-generation` tag.
 
-The UI labels artifact checks as **recipe checked**, and reserves **inference verified** for models actually exercised on hardware. Resource capacity is a separate admission decision. Catalog cards load incrementally, and ready models and recipes that fit remain first.
+The backend distinguishes artifact compatibility from actual hardware inference validation. Readiness validation concerns download, configuration, startup, API responses, and restart; answer quality is not an installation requirement. Resource capacity is a separate admission decision. Catalog cards load incrementally, and ready models and recipes that fit remain first.
 
 An offline scan uses the same Go implementation, without Docker or a running model service:
 
@@ -110,7 +110,7 @@ AIAS_SCAN_ONLY=1 AIAS_STATE=/path/to/catalog ./aias-server
 AIAS_SCAN_ONLY=1 AIAS_SCAN_BACKEND=openvino AIAS_STATE=/path/to/intel-catalog ./aias-server
 ```
 
-This writes recipes, durable progress, per-repository results, and a public-metadata-only `catalog-scan-summary.json`. Older Intel control planes can receive a catalog and static summary upgrade while awaiting a trusted executable signature. Such a node has the imported results, but cannot run the new in-process scanner or expose its pause/resume controls until its backend is upgraded.
+This writes recipes, durable progress, per-repository results, and an operator-facing `catalog-scan-summary.json`. Older Intel control planes can receive a catalog upgrade while awaiting a trusted executable signature. Such a node has the imported results, but cannot run the new in-process scanner until its backend is upgraded. The same install/start interface uses its existing runtime.
 
 ## How it works
 
@@ -137,7 +137,7 @@ Source editing and git may run locally. On Loki's environment, dependency instal
 ```sh
 cd server && go test -race ./... && go vet ./...
 cd ../web && npm ci && npm run typecheck && npm test && npm run lint && npm run build
-cd .. && docker build -f server/Dockerfile -t aias-server:0.3.0-dev.4 .
+cd .. && docker build -f server/Dockerfile -t aias-server:0.3.0-dev.5 .
 ```
 
 Cross-compile `launcher/` for Windows with `GOOS=windows GOARCH=amd64`. Package the tested Docker image as `server-image.tar.gz` with `server-image.sha256`, place it and the launcher, scripts, WSL config and worker sources in `installer/payload/`, then run `installer/build.ps1` on Windows with WiX 6.0.2. CI builds and exercises the service image and verifies silent MSI installation and removal without provisioning its runner.

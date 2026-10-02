@@ -58,8 +58,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: docker build -f server/Dockerfile --build-arg REVISION="$GITHUB_SHA" -t aias-server:0.3.0-dev.4 -t aias-server:sha-$GITHUB_SHA .
-      - run: docker run -d -e AIAS_CATALOG_SCAN=off --name aias-ci -p 127.0.0.1:11400:11400 aias-server:0.3.0-dev.4
+      - run: docker build -f server/Dockerfile --build-arg REVISION="$GITHUB_SHA" -t aias-server:0.3.0-dev.5 -t aias-server:sha-$GITHUB_SHA .
+      - run: docker run -d -e AIAS_CATALOG_SCAN=off --name aias-ci -p 127.0.0.1:11400:11400 aias-server:0.3.0-dev.5
       - name: Exercise the actual Go and Next.js image
         run: |
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11400/health && break; sleep 1; done
@@ -77,7 +77,7 @@ jobs:
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -e '.result.tools | map(.name) | index("generate_image") != null'
       - name: Package the exact tested image
         run: |
-          docker save aias-server:0.3.0-dev.4 aias-server:sha-$GITHUB_SHA | gzip -1 > server-image.tar.gz
+          docker save aias-server:0.3.0-dev.5 aias-server:sha-$GITHUB_SHA | gzip -1 > server-image.tar.gz
           sha256sum server-image.tar.gz > server-image.sha256
           printf 'aias-server:sha-%s\n' "$GITHUB_SHA" > server-image-tag.txt
       - uses: actions/upload-artifact@v4
@@ -146,5 +146,5 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "Uninstall returned $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: aias-0.3.0-dev.4-msi
+          name: aias-0.3.0-dev.5-msi
           path: installer/Output/*.msi
