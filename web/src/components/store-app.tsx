@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, ArrowUpRight, Boxes, Check, KeyRound, LoaderCircle, PanelsTopLeft, Square, Store, Terminal, X } from "lucide-react";
 import { TaskShell } from "@/components/task-shell";
 import { TaskThemeToggle } from "@/components/task-theme";
@@ -13,6 +13,7 @@ import { CatalogBrowser } from "@/components/catalog-browser";
 import { StatusPanel } from "@/components/status-panel";
 import { CopyButton } from "@/components/copy-button";
 import { inferenceCommand } from "@/lib/inference-command";
+import { legacyAvailability } from "@/lib/legacy-availability";
 import { Workspace } from "@/components/workspace";
 import { api, post, mib, phaseLabels, errorMessage, type Recipe, type Status, type Plan } from "@/lib/api";
 
@@ -37,8 +38,21 @@ export function StoreApp() {
   const [planRecipe, setPlanRecipe] = useState<Recipe | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [preferredModel, setPreferredModel] = useState("");
+  const refreshing = useRef(false);
 
-  const refresh = useCallback(async () => { try { setStatus(await api<Status>("status")); setConnected(true); } catch (e) { setConnected(false); setError(errorMessage(e)); } }, []);
+  const refresh = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
+    try {
+      const next = await api<Status>("status");
+      if (!next.availability) {
+        const catalog = await api<{ recipes: Recipe[] }>("recipes");
+        next.availability = await legacyAvailability(next, catalog.recipes, id => post<Plan>("plan", { recipe_id: id }));
+      }
+      setStatus(next); setConnected(true);
+    } catch (e) { setConnected(false); setError(errorMessage(e)); }
+    finally { refreshing.current = false; }
+  }, []);
 
   useEffect(() => {
     let live = true;
