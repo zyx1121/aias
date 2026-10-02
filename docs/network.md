@@ -29,7 +29,19 @@ Set `AIAS_PUBLIC_DOMAIN=nvidia.aias.zyx.tw` in `/opt/aias/.env` and recreate onl
 
 The Intel node uses `intel.aias.zyx.tw` and `*.intel.aias.zyx.tw`, with the same DNS-only gateway address. Its upstream is laptop at `100.100.1.101:11401`, forwarded to the native Go service at `127.0.0.1:11400`. Use `deploy/intel.Caddyfile`, an independent TLS certificate, and the same narrow SNAT rule with destination `100.100.1.101/32`. Intel configuration lives in `C:\ProgramData\aias\node.json`; each node owns separate account, session, and inference credentials.
 
-On laptop, Ethernet interface 34 has IPv4/IPv6 metric 10 and Wi-Fi interface 7 has metric 300. The validated wired address is `192.168.1.49`; routing uses the stable Tailscale address. The USB Ethernet adapter negotiates 100 Mbps. Do not reuse these interface indices on another PC.
+On laptop, Ethernet has IPv4/IPv6 metric 10 and Wi-Fi has metric 300. The validated wired address is `192.168.1.49`; routing uses the stable Tailscale address. The USB Ethernet adapter negotiates 100 Mbps. Interface indices can change after reboot; use `Find-NetRoute -RemoteIPAddress 1.1.1.1` to verify the active wired route.
+
+### Intel portproxy recovery after reboot
+
+On 2026-10-03, Windows restarted and recovered the native service and its three models, but IP Helper did not create the configured Tailscale listener. The public gateway returned 502 while local `/health` remained healthy. Replacing only the existing `100.100.1.101:11401 -> 127.0.0.1:11400` rule restored the listener and public inference. `netsh ... set` alone did not repair it. Do not restart IP Helper indiscriminately: Tailscale depends on it.
+
+The Intel host now has an administrator-owned `aias-gateway-repair` scheduled task. It runs as SYSTEM at startup and once per minute, using only Windows `cmd`, `netsh`, `netstat`, and `findstr`. Its action checks that the existing rule is present, leaves a healthy listener unchanged, and re-adds that exact rule only when its listener is missing:
+
+```bat
+netsh interface portproxy show v4tov4 | findstr /C:"100.100.1.101" >nul && (netstat -ano -p tcp | findstr /C:"100.100.1.101:11401 " | findstr /C:"LISTENING" >nul || (netsh interface portproxy delete v4tov4 listenaddress=100.100.1.101 listenport=11401 & netsh interface portproxy add v4tov4 listenaddress=100.100.1.101 listenport=11401 connectaddress=127.0.0.1 connectport=11400))
+```
+
+The task has a 30-second execution limit and ignores overlapping starts. It does not change the firewall, public access scope, model processes, or Windows protection settings. The full cleanup script removes this task; to retire only this gateway rule, remove the rule and unregister `aias-gateway-repair`.
 
 ## Verification
 
