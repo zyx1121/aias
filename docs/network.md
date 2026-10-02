@@ -33,7 +33,7 @@ A future Intel node needs its own domain, routing target, keys, inventory, suppo
 
 ```sh
 curl https://nvidia.aias.zyx.tw/health
-# 401 without an administrator key:
+# 401 without an authenticated browser session:
 curl -o /dev/null -w '%{http_code}' https://nvidia.aias.zyx.tw/api/v1/status
 # 404 at the public gateway:
 curl -o /dev/null -w '%{http_code}' https://nvidia.aias.zyx.tw/mcp

@@ -43,7 +43,7 @@ func main() {
 		defer stop()
 		server.Shutdown(shutdown)
 	}()
-	log.Printf("AIAS %s listening on %s; administrator key is stored in %s/admin-key", version, server.Addr, state)
+	log.Printf("AIAS %s listening on %s", version, server.Addr)
 	if err = server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}

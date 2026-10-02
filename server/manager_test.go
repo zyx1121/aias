@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -99,11 +102,10 @@ func awaitPhase(t *testing.T, m *Manager, id, phase string) {
 	t.Fatalf("%s did not reach %s", id, phase)
 }
 
-func TestPlanProtectsBusyAndPinnedModels(t *testing.T) {
+func TestPlanProtectsBusyModels(t *testing.T) {
 	m := testManager(t, &fakeDriver{})
 	addDeployment(m, "qwen35", "ready")
 	addDeployment(m, "qwen3", "ready")
-	m.deployments["qwen35"].Pinned = true
 	_, _, release, err := m.Lease("qwen3", "chat")
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +115,6 @@ func TestPlanProtectsBusyAndPinnedModels(t *testing.T) {
 		t.Fatalf("protected models offered for eviction: %+v", p)
 	}
 	release()
-	m.Pin("qwen35", false)
 	p, _ = m.Plan("sd-turbo")
 	if p.Fits || !p.CanFit || len(p.Evict) != 2 {
 		t.Fatalf("expected both evictions: %+v", p)
@@ -216,15 +217,67 @@ func TestFailedStopRetainsAllocation(t *testing.T) {
 func TestDeploymentStateSurvivesRestart(t *testing.T) {
 	m := testManager(t, &fakeDriver{})
 	addDeployment(m, "qwen3", "ready")
-	if err := m.Pin("qwen3", true); err != nil {
+	m.deployments["qwen3"].Desired = true
+	m.deployments["qwen3"].Active = 1
+	if err := m.saveLocked(); err != nil {
 		t.Fatal(err)
 	}
 	n, err := NewManager(m.stateDir, &fakeDriver{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !n.deployments["qwen3"].Pinned || !n.deployments["qwen3"].Installed || n.deployments["qwen3"].Active != 0 {
+	if !n.deployments["qwen3"].Desired || !n.deployments["qwen3"].Installed || n.deployments["qwen3"].Active != 0 {
 		t.Fatal("deployment intent was not restored")
+	}
+}
+
+func TestLegacyPinsDoNotBlockPlansOrBypassConsent(t *testing.T) {
+	d := &fakeDriver{}
+	dir := t.TempDir()
+	state := `[{"alias":"qwen35","recipe_id":"qwen35","installed":true,"pinned":true}]`
+	path := filepath.Join(dir, "deployments.json")
+	if err := os.WriteFile(path, []byte(state), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewManager(dir, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.restoring = false
+	m.Refresh(context.Background())
+	m.deployments["qwen35"].Phase = "ready"
+	m.resources = func() Resources { return Resources{32768, 32768, 200000} }
+	addDeployment(m, "musicgen", "stopped")
+	p, err := m.Plan("musicgen")
+	if err != nil || p.Fits || !p.CanFit || len(p.Evict) != 1 || p.Evict[0] != "qwen35" {
+		t.Fatalf("legacy pin blocked the plan: %+v %v", p, err)
+	}
+	j, err := m.Start("musicgen", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, m, j); got.State != "error" || len(d.stopped) != 0 {
+		t.Fatal("eviction occurred without explicit consent")
+	}
+	j, err = m.Start("musicgen", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, m, j); got.State != "done" || len(d.stopped) != 1 || d.stopped[0] != "qwen35" {
+		t.Fatalf("approved eviction failed: %+v", got)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []map[string]any
+	if err := json.Unmarshal(data, &entries); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if _, ok := entry["pinned"]; ok {
+			t.Fatal("legacy pin persisted after saving")
+		}
 	}
 }
 

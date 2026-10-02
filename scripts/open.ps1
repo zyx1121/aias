@@ -11,10 +11,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Setup did not finish. See $env:ProgramData\aias\install.log" }
   }
   if (-not $NoBrowser) {
-    $key = (& wsl.exe -d aias -u root --exec docker compose -f /opt/aias/compose.yaml exec -T mcp cat /state/admin-key).Trim()
-    if ($LASTEXITCODE -ne 0 -or $key.Length -lt 32) { throw 'The administrator key could not be read.' }
-    Start-Process "http://127.0.0.1:11400/#setup=$key"
-    $key = $null
+    Start-Process "http://127.0.0.1:11400/"
   }
 } catch {
   Write-Host $_ -ForegroundColor Red

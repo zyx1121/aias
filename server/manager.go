@@ -31,7 +31,6 @@ type Deployment struct {
 	RecipeID  string    `json:"recipe_id"`
 	Installed bool      `json:"installed"`
 	Desired   bool      `json:"desired_running"`
-	Pinned    bool      `json:"pinned"`
 	Phase     string    `json:"phase"`
 	Error     string    `json:"error,omitempty"`
 	LastUsed  time.Time `json:"last_used"`
@@ -226,7 +225,7 @@ func (m *Manager) planLocked(r Recipe, alias string) Plan {
 	}
 	var candidates []Deployment
 	for _, d := range m.deployments {
-		if d.Alias != alias && d.Phase == "ready" && !d.Pinned && d.Active == 0 {
+		if d.Alias != alias && d.Phase == "ready" && d.Active == 0 {
 			candidates = append(candidates, *d)
 		}
 	}
@@ -296,7 +295,7 @@ func (m *Manager) planLocked(r Recipe, alias string) Plan {
 		}
 	}
 	p.Evict = []string{}
-	p.Reason = "Not enough free GPU or WSL memory. Busy or pinned models cannot be evicted."
+	p.Reason = "Not enough free GPU or WSL memory. Models serving requests cannot be stopped."
 	return p
 }
 
@@ -574,20 +573,6 @@ func (m *Manager) Stop(alias string) (*Job, error) {
 	}), nil
 }
 
-func (m *Manager) Pin(alias string, value bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	d := m.deployments[alias]
-	if d == nil {
-		return errors.New("unknown deployment")
-	}
-	if d.Phase == "stopping" {
-		return errors.New("model is already stopping; pin it after the operation finishes")
-	}
-	d.Pinned = value
-	return m.saveLocked()
-}
-
 func (m *Manager) Lease(alias, capability string) (Deployment, Recipe, func(), error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -620,7 +605,7 @@ func (m *Manager) Snapshot() map[string]any {
 	deployments := make([]map[string]any, 0, len(m.deployments))
 	for _, d := range m.deployments {
 		r, _ := recipeByID(d.RecipeID)
-		deployments = append(deployments, map[string]any{"alias": d.Alias, "recipe_id": d.RecipeID, "model": r.Model, "engine": r.Engine, "title": r.Title, "capabilities": r.Capabilities, "phase": d.Phase, "ready": d.Phase == "ready", "installed": d.Installed, "pinned": d.Pinned, "active_requests": d.Active, "last_used": d.LastUsed, "error": d.Error, "vram_mib": r.VRAM})
+		deployments = append(deployments, map[string]any{"alias": d.Alias, "recipe_id": d.RecipeID, "model": r.Model, "engine": r.Engine, "title": r.Title, "capabilities": r.Capabilities, "phase": d.Phase, "ready": d.Phase == "ready", "installed": d.Installed, "active_requests": d.Active, "last_used": d.LastUsed, "error": d.Error, "vram_mib": r.VRAM})
 	}
 	sort.Slice(deployments, func(i, j int) bool { return deployments[i]["alias"].(string) < deployments[j]["alias"].(string) })
 	jobs := make([]Job, 0, len(m.jobs))

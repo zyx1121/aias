@@ -4,7 +4,7 @@ This document records evidence for `0.2.0-dev.1` on king. It does not claim vali
 
 ## Automated checks
 
-Sandbox runs Go race tests and vet, Next.js TypeScript, ESLint and production export, and a complete Go/Next.js container build. Tests cover concurrent admission, pending download disk reservations, RAM limits, busy and pinned protection, failed stop accounting, restart survivors, durable deployment state, authentication, hostname isolation, bounded inputs and streaming request leases.
+Sandbox runs Go race tests and vet, Next.js TypeScript, ESLint and production export, and a complete Go/Next.js container build. Tests cover concurrent admission, pending download disk reservations, RAM limits, active-request protection, legacy pin removal and explicit eviction consent, failed stop accounting, restart survivors, durable deployment state, password authentication and persistence, login rate limits, retired management-key rejection, hostname isolation, bounded inputs and streaming request leases. Web tests parse the generated curl arguments for chat, image, audio generation and uploads, and check PowerShell JSON quoting.
 
 GitHub Actions repeats these checks, runs the 47 legacy Python tests, exercises the real service image, and builds a genuine WiX MSI. Windows CI verifies silent installation and removal without provisioning its runner. The packaged image has an immutable commit tag, and `/health` reports its source revision.
 
