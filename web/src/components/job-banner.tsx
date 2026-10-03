@@ -1,16 +1,16 @@
 "use client";
 
-import { useState } from "react";
 import { ArrowRight, Check, LoaderCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { jobNotifications, launchProgress } from "@/lib/model-launch";
+import { useDismissedNotices } from "@/lib/use-dismissed-notices";
 import type { Recipe, Status } from "@/lib/api";
 
 export function JobBanner({ status, recipes, now, onUse, onModels, onCancel }: {
   status: Status | null; recipes: Recipe[]; now: number;
   onUse: (alias: string) => void; onModels: () => void; onCancel: (id: string) => void;
 }) {
-  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const { dismissed, dismiss } = useDismissedNotices();
   const jobs = jobNotifications(status?.jobs ?? [], status?.deployments ?? [], dismissed, now);
   if (!jobs.length) return null;
   return <div className="mb-8 space-y-4 rounded-xl border p-4" aria-live="polite" aria-label="模型工作進度">
@@ -27,7 +27,7 @@ export function JobBanner({ status, recipes, now, onUse, onModels, onCancel }: {
         <div className="flex flex-wrap items-center gap-1">
           {launching && (ready || running) && <Button variant={ready ? "default" : "outline"} size="sm" onClick={() => onUse(job.alias)}>{ready ? "開始使用" : "前往工作台"}<ArrowRight /></Button>}
           {launching && job.state === "error" && <Button variant="outline" size="sm" onClick={onModels}>查看模型</Button>}
-          {running ? <Button variant="ghost" size="sm" onClick={() => onCancel(job.job_id)}>取消</Button> : <Button variant="ghost" size="icon-sm" aria-label={`關閉 ${title} 通知`} onClick={() => setDismissed(previous => new Set(previous).add(job.job_id))}><X /></Button>}
+          {running ? <Button variant="ghost" size="sm" onClick={() => onCancel(job.job_id)}>取消</Button> : <Button variant="ghost" size="icon-sm" aria-label={`關閉 ${title} 通知`} onClick={() => dismiss(job.job_id)}><X /></Button>}
         </div>
       </div>;
     })}

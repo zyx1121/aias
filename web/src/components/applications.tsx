@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { mib } from "@/lib/api";
 import { applicationBusy, applicationPage, applicationPhases, orderApplications, type Application } from "@/lib/applications";
+import { useDismissedNotices } from "@/lib/use-dismissed-notices";
 
 type Actions = {busy: boolean; onStart: (app: Application) => void; onStop: (id: string) => void; onUninstall: (id: string) => Promise<void>};
 export function ApplicationCard({ app, installedView = false, busy, onStart, onStop, onUninstall }: Actions & {app: Application; installedView?: boolean}) {
@@ -43,9 +44,9 @@ export function Applications({ apps, query, ...actions }: Actions & {apps: Appli
 }
 
 export function ApplicationProgress({ apps, now }: {apps: Application[]; now: number}) {
-  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
-  const key = (app: Application) => `${app.id}:${app.finished}`;
+  const { dismissed, dismiss } = useDismissedNotices();
+  const key = (app: Application) => `app:${app.id}:${app.finished}`;
   const notices = apps.filter(app => applicationBusy(app) || (app.finished && now - app.finished < 600000 && ["ready", "error"].includes(app.phase) && !dismissed.has(key(app))));
   if (!notices.length) return null;
-  return <div className="mb-6 space-y-3 rounded-xl border p-4" aria-label="應用工作進度" aria-live="polite">{notices.map(app => <div key={app.id} className="flex flex-wrap items-center gap-3">{applicationBusy(app) ? <LoaderCircle className="size-4 motion-safe:animate-spin" /> : app.phase === "ready" ? <Check className="size-4" /> : <X className="size-4" />}<div className="flex-1"><p className="text-sm">{app.title}</p><p className="mt-1 text-xs text-muted-foreground">{app.error ?? applicationPhases[app.phase]}</p></div>{app.phase === "ready" && <a href={applicationPage(app.id)} target="_blank" rel="noopener noreferrer" className={buttonVariants({size: "sm"})}>開啟應用<ArrowUpRight /></a>}{!applicationBusy(app) && <Button variant="ghost" size="icon-sm" aria-label={`關閉 ${app.title} 通知`} onClick={() => setDismissed(previous => new Set(previous).add(key(app)))}><X /></Button>}</div>)}</div>;
+  return <div className="mb-6 space-y-3 rounded-xl border p-4" aria-label="應用工作進度" aria-live="polite">{notices.map(app => <div key={app.id} className="flex flex-wrap items-center gap-3">{applicationBusy(app) ? <LoaderCircle className="size-4 motion-safe:animate-spin" /> : app.phase === "ready" ? <Check className="size-4" /> : <X className="size-4" />}<div className="flex-1"><p className="text-sm">{app.title}</p><p className="mt-1 text-xs text-muted-foreground">{app.error ?? applicationPhases[app.phase]}</p></div>{app.phase === "ready" && <a href={applicationPage(app.id)} target="_blank" rel="noopener noreferrer" className={buttonVariants({size: "sm"})}>開啟應用<ArrowUpRight /></a>}{!applicationBusy(app) && <Button variant="ghost" size="icon-sm" aria-label={`關閉 ${app.title} 通知`} onClick={() => dismiss(key(app))}><X /></Button>}</div>)}</div>;
 }
