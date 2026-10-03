@@ -1,0 +1,234 @@
+[
+  {
+    "id": "prompt-extend-fc1b2245",
+    "title": "Prompt Extend",
+    "description": "輸入提示詞，接續產生文字。",
+    "space": "daspartho/prompt-extend",
+    "revision": "5f2d2574a42ffc8c14644fff75ea67e4559f3810",
+    "likes": 423,
+    "license": "apache-2.0",
+    "ram_mib": 4096,
+    "disk_mib": 3564,
+    "worker": "pipeline",
+    "runtime": "CPU",
+    "pipeline": {
+      "task": "text-generation",
+      "model": "daspartho/prompt-extend",
+      "revision": "d6573fca022ae35e23a644afad4edc4ac27ff4d2",
+      "weights": "pytorch"
+    },
+    "inspection": {
+      "source_sha256": "74edff3033bf72974d2e3ba46e6ea01f843b04223b9aaa7640226b5dd6e3d540",
+      "scanner": "pipeline-ast-v1"
+    },
+    "validation": {
+      "runtime": "cpu-pipeline-v1",
+      "rounds": 2,
+      "checked_at": "2026-10-03T02:31:30.668Z",
+      "fingerprint": "8b93c9a04fc1a29e4cb0ee484a8789df35433cf655792514549999f51a1e40c5"
+    }
+  },
+  {
+    "id": "mental-health-sentiment-bad0d576",
+    "title": "Mental Health Sentiment Analysis API",
+    "description": "輸入文字，辨識情緒或文字分類。",
+    "space": "AlphamanKing/mental-health-sentiment",
+    "revision": "cf2c10ae7aa503c1ced7449611798fb4eaa528a2",
+    "likes": 5,
+    "license": "mit",
+    "ram_mib": 4096,
+    "disk_mib": 3548,
+    "worker": "pipeline",
+    "runtime": "CPU",
+    "pipeline": {
+      "task": "text-classification",
+      "model": "SamLowe/roberta-base-go_emotions",
+      "revision": "d75048347613a25d77de8cf6412eaae9fa7b26be",
+      "weights": "safetensors"
+    },
+    "inspection": {
+      "source_sha256": "299720479c0a674639bf474efaa3cc10a33d8bd82722ca2e4930fa1844546f9f",
+      "scanner": "pipeline-ast-v1"
+    },
+    "validation": {
+      "runtime": "cpu-pipeline-v1",
+      "rounds": 2,
+      "checked_at": "2026-10-03T02:32:13.078Z",
+      "fingerprint": "dedf94ec282e1431307df143039278b35cf801ba4ae3df0b02882393e5469c92"
+    }
+  },
+  {
+    "id": "simple-sentiment-analyser-40c9c5c7",
+    "title": "Simple Sentiment Analyser",
+    "description": "輸入文字，辨識情緒或文字分類。",
+    "space": "Subhajit01/simple_sentiment_analyser",
+    "revision": "8154726997117eb30c353362e7d8bebf32627ca7",
+    "likes": 4,
+    "license": "apache-2.0",
+    "ram_mib": 4096,
+    "disk_mib": 3328,
+    "worker": "pipeline",
+    "runtime": "CPU",
+    "pipeline": {
+      "task": "text-classification",
+      "model": "Subhajit01/distilbert-base-uncased-finetuned-emotion",
+      "revision": "452de06d79d33e7a5a284ea0c084c62d44229210",
+      "weights": "safetensors"
+    },
+    "inspection": {
+      "source_sha256": "7de93e2b7e3a15c9245d7f8da5bfd20ca1b8e68dd923e173e02e81017e6e43a8",
+      "scanner": "pipeline-ast-v1"
+    },
+    "validation": {
+      "runtime": "cpu-pipeline-v1",
+      "rounds": 2,
+      "checked_at": "2026-10-03T02:32:26.400Z",
+      "fingerprint": "aa0bdd3ef74bba8ac794bc8c5b96ff0eebd3efa407a91ec338dd17b30b05b6ef"
+    }
+  },
+  {
+    "id": "vulnerability-severity-classificati-afcf9934",
+    "title": "Vulnerability Severity Classification (RoBERTa Base)",
+    "description": "輸入文字，辨識情緒或文字分類。",
+    "space": "CIRCL/vulnerability-severity-classification-RoBERTa-base",
+    "revision": "c649ea509c68f83d076fd6eff8531cf2172ec846",
+    "likes": 4,
+    "license": "cc-by-sa-4.0",
+    "ram_mib": 4096,
+    "disk_mib": 3548,
+    "worker": "pipeline",
+    "runtime": "CPU",
+    "pipeline": {
+      "task": "text-classification",
+      "model": "CIRCL/vulnerability-severity-classification-roberta-base",
+      "revision": "9e5c95b01af33c88c3c608c90ad20e6dd7a16502",
+      "weights": "safetensors"
+    },
+    "inspection": {
+      "source_sha256": "5992193a641c107f25579e9f099b798bf049833927ef2d8b52bf9fef439232e3",
+      "scanner": "pipeline-ast-v1"
+    },
+    "validation": {
+      "runtime": "cpu-pipeline-v1",
+      "rounds": 2,
+      "checked_at": "2026-10-03T02:32:43.239Z",
+      "fingerprint": "ebd4177d434d5147e1a9738d229689d9c2d35e53674807190d9ebaed0994aa42"
+    }
+  },
+  {
+    "id": "arabic-reviews-sentiment-analysis-d90bf8b9",
+    "title": "Arabic Reviews Sentiment Analysis",
+    "description": "輸入文字，辨識情緒或文字分類。",
+    "space": "Abdu-GH/Arabic-Reviews-Sentiment-Analysis",
+    "revision": "d27e19ae9a84ee6178dbb41340835b2cda5cfcc3",
+    "likes": 4,
+    "license": "apache-2.0",
+    "ram_mib": 4096,
+    "disk_mib": 3588,
+    "worker": "pipeline",
+    "runtime": "CPU",
+    "pipeline": {
+      "task": "text-classification",
+      "model": "Abdu-GH/AraRest-Arabic-Restaurant-Reviews-Sentiment-Analysis",
+      "revision": "2e78e4b49acd27ae7177b17591bbbec579d83a5b",
+      "weights": "safetensors"
+    },
+    "inspection": {
+      "source_sha256": "3702b1f8bc1685c2f0a0cbac5010683134e9ef8c2544702043cb2f8cc25dadc3",
+      "scanner": "pipeline-ast-v1"
+    },
+    "validation": {
+      "runtime": "cpu-pipeline-v1",
+      "rounds": 2,
+      "checked_at": "2026-10-03T02:33:00.784Z",
+      "fingerprint": "be9fd94a175c7d45797e494e9369beeb7b64744c8d98ce5d30bea6440f533b5b"
+    }
+  },
+  {
+    "id": "sentimentreveal-991ea536",
+    "title": "SentimentReveal",
+    "description": "輸入文字，辨識情緒或文字分類。",
+    "space": "siddqamar/SentimentReveal",
+    "revision": "5b6d211394ed5f742d0b8fc783fa64f99e4581a2",
+    "likes": 3,
+    "license": "mit",
+    "ram_mib": 4096,
+    "disk_mib": 3711,
+    "worker": "pipeline",
+    "runtime": "CPU",
+    "pipeline": {
+      "task": "text-classification",
+      "model": "nlptown/bert-base-multilingual-uncased-sentiment",
+      "revision": "8f6f4e3a8f70be4b65d3a4a8762b6d781cda240d",
+      "weights": "safetensors"
+    },
+    "inspection": {
+      "source_sha256": "86150b823db338328c80b47e31b1a60e75675b88664756ef33ebab41761a0099",
+      "scanner": "pipeline-ast-v1"
+    },
+    "validation": {
+      "runtime": "cpu-pipeline-v1",
+      "rounds": 2,
+      "checked_at": "2026-10-03T02:33:17.891Z",
+      "fingerprint": "75ad46a9f893af49a78d5b09e8883b34e3961011d1dfabad628132569bbeca5e"
+    }
+  },
+  {
+    "id": "arabic-sentiment-classification-5d9553b2",
+    "title": "Arabic Sentiment Classification",
+    "description": "輸入文字，辨識情緒或文字分類。",
+    "space": "Walid-Ahmed/arabic-sentiment-classification",
+    "revision": "a38fe5fb6276c61fa0abc09df643092b2c21fac5",
+    "likes": 3,
+    "license": "apache-2.0",
+    "ram_mib": 4096,
+    "disk_mib": 3588,
+    "worker": "pipeline",
+    "runtime": "CPU",
+    "pipeline": {
+      "task": "text-classification",
+      "model": "Walid-Ahmed/arabic-sentiment-model",
+      "revision": "bb4073859bcca411c9414ab4b2ea65a00ccaab85",
+      "weights": "safetensors"
+    },
+    "inspection": {
+      "source_sha256": "4a39fb98b35220ef33684d0f8f804ea5ec5917a1c2d02369e52aa637c6dcb01f",
+      "scanner": "pipeline-ast-v1"
+    },
+    "validation": {
+      "runtime": "cpu-pipeline-v1",
+      "rounds": 2,
+      "checked_at": "2026-10-03T02:33:35.432Z",
+      "fingerprint": "a061eb70f39f166347725c18e675682e052aa5934aa8cdb83533b0ea0f398ad7"
+    }
+  },
+  {
+    "id": "text-summarization-3bed55ab",
+    "title": "Text Summarization",
+    "description": "輸入文章，產生內容摘要。",
+    "space": "tharunayak14/Text-Summarization",
+    "revision": "b0231d06d9061998007d9c59aca294bd7b50469e",
+    "likes": 1,
+    "license": "apache-2.0",
+    "ram_mib": 4096,
+    "disk_mib": 4238,
+    "worker": "pipeline",
+    "runtime": "CPU",
+    "pipeline": {
+      "task": "summarization",
+      "model": "sshleifer/distilbart-cnn-12-6",
+      "revision": "a4f8f3ea906ed274767e9906dbaede7531d660ff",
+      "weights": "pytorch"
+    },
+    "inspection": {
+      "source_sha256": "c8a6a4102b5fdf1c9918f432073d8ff918fb66a87002d6bd22f803b9654db517",
+      "scanner": "pipeline-ast-v1"
+    },
+    "validation": {
+      "runtime": "cpu-pipeline-v1",
+      "rounds": 2,
+      "checked_at": "2026-10-03T02:34:04.732Z",
+      "fingerprint": "811747acb148a3db340878e422bea8638c5a11163f2e5380b30576b21b17e6bc"
+    }
+  }
+]

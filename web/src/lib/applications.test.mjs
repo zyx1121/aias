@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 const source = ts.transpile(readFileSync(new URL("./applications.ts", import.meta.url), "utf8"), {module: ts.ModuleKind.ESNext});
-const { orderApplications, applicationBusy, applicationPage } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const { orderApplications, applicationBusy, applicationPage, installedItems } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 test("ready applications precede HF likes and searchable local descriptions", () => {
   const apps = [{id:"popular", title:"Popular", space:"owner/popular", description:"提示詞", phase:"stopped", likes:2000}, {id:"ready", title:"Image", space:"author/segment", description:"去背", phase:"ready", likes:500}];
   assert.deepEqual(orderApplications(apps, "").map(app => app.id), ["ready", "popular"]);
@@ -12,4 +12,11 @@ test("ready applications precede HF likes and searchable local descriptions", ()
   assert.equal(applicationBusy({phase:"downloading"}), true);
   assert.equal(applicationBusy({phase:"error"}), false);
   assert.equal(applicationPage("anime-background"), "/application.html?id=anime-background");
+});
+
+test("models and installed applications share ready-first ordering without uninstalled store entries", () => {
+  const apps = [{id:"not-installed", phase:"stopped", installed:false}, {id:"stopped-app", phase:"stopped", installed:true}, {id:"ready-app", phase:"ready", installed:true}, {id:"loading-app", phase:"loading", installed:false}, {id:"failed-app", phase:"error", installed:false}];
+  const rows = installedItems([{alias:"stopped-model", phase:"stopped"}, {alias:"ready-model", phase:"ready"}], apps);
+  assert.deepEqual(rows.map(row => row.id), ["ready-model", "ready-app", "stopped-model", "stopped-app", "loading-app", "failed-app"]);
+  assert.equal(rows[1].kind, "application");
 });

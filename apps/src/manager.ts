@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 import { freemem, totalmem } from "node:os";
-import { catalog, getRecipe, recipeVersion, type Recipe } from "./catalog.js";
+import { catalog, getRecipe, versionForRecipe, type Recipe } from "./catalog.js";
 import type { Engine, Runtime } from "./engine.js";
 
 export type Phase = "stopped" | "preparing" | "dependencies" | "downloading" | "loading" | "ready" | "stopping" | "error";
@@ -56,11 +56,11 @@ export class AppManager {
       const recipe = getRecipe(id); if (!recipe) throw new Error("找不到這個應用。");
       const prior = this.entries.get(id); if (prior && activePhases.has(prior.phase)) return {...prior};
       if (!await this.memoryFits(recipe.ram_mib)) throw new Error("記憶體不足，請先停止其他模型或應用。");
-      const installed = prior?.installed === true && prior.version === recipeVersion;
+      const installed = prior?.installed === true && prior.version === versionForRecipe(recipe);
       const pendingDisk = catalog.filter(item => ["preparing", "dependencies", "downloading"].includes(this.entries.get(item.id)?.phase ?? "")).reduce((sum, item) => sum + item.disk_mib, 0);
       const disk = statfsSync(this.options.state);
       if (disk.bavail * disk.bsize < ((installed ? 512 : recipe.disk_mib) + pendingDisk + 2048) * mib) throw new Error("磁碟空間不足。");
-      const entry: Entry = {id, installed, desired: true, phase: "preparing", version: recipeVersion}; this.entries.set(id, entry); this.save();
+      const entry: Entry = {id, installed, desired: true, phase: "preparing", version: versionForRecipe(recipe)}; this.entries.set(id, entry); this.save();
       const controller = new AbortController();
       const task = this.launch(recipe, controller.signal).catch(async error => {
         try { await this.options.engine.stop(id); } catch { /* Keep the reservation until operator recovery if cleanup fails. */

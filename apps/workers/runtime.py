@@ -7,9 +7,10 @@ from pathlib import Path
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("operation", choices=["prepare", "serve"])
-    parser.add_argument("worker", choices=["magicprompt", "anime"])
+    parser.add_argument("worker", choices=["magicprompt", "anime", "pipeline"])
     parser.add_argument("--data", required=True)
     parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--spec")
     args = parser.parse_args()
     data = Path(args.data).resolve()
     data.mkdir(parents=True, exist_ok=True)
@@ -23,6 +24,9 @@ if __name__ == "__main__":
         os.environ["HF_HUB_OFFLINE"] = "1"
         os.environ["TRANSFORMERS_OFFLINE"] = "1"
     module = __import__(args.worker)
+    if args.worker == "pipeline":
+        import json
+        module.configure(json.loads(args.spec))
     if args.operation == "prepare":
         module.prepare(data)
     else:

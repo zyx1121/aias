@@ -15,15 +15,15 @@ import { CopyButton } from "@/components/copy-button";
 import { inferenceCommand } from "@/lib/inference-command";
 import { legacyAvailability } from "@/lib/legacy-availability";
 import { Workspace } from "@/components/workspace";
-import { ApplicationProgress } from "@/components/applications";
-import { applicationPage, type Application } from "@/lib/applications";
+import { ApplicationCard, ApplicationProgress } from "@/components/applications";
+import { applicationPage, installedItems, type Application } from "@/lib/applications";
 import { JobBanner } from "@/components/job-banner";
 import { orderDeployments } from "@/lib/model-launch";
 import { api, post, mib, phaseLabels, errorMessage, type Job, type Recipe, type Status, type Plan } from "@/lib/api";
 
 const views = {
   store: { title: "商店", description: "探索 Hugging Face，找到適合的模型與應用。", icon: Store },
-  models: { title: "模型", description: "管理已安裝模型與 API endpoints。", icon: Boxes },
+  models: { title: "模型", description: "管理已安裝的模型與應用。", icon: Boxes },
   workspace: { title: "工作台", description: "選擇模型，開始對話、創作或處理音訊。", icon: PanelsTopLeft },
   status: { title: "狀態", description: "查看執行環境用量與服務連線。", icon: Activity },
 } as const;
@@ -140,6 +140,13 @@ export function StoreApp() {
     });
   }
 
+  async function uninstallApplication(id: string) {
+    setBusy(true);
+    try { await post(`apps/${id}/uninstall`); await refresh(); }
+    catch (error) { setError(errorMessage(error)); throw error; }
+    finally { setBusy(false); }
+  }
+
   function openWorkspace(id: string) {
     setPreferredModel(status?.deployments.find(model => model.recipe_id === id)?.alias ?? id);
     setWorkspaceRequest(value => value + 1);
@@ -152,22 +159,24 @@ export function StoreApp() {
   }
   const modelEndpoint = (alias: string) => status?.domain ? `https://${alias}.${status.domain}/v1` : `${typeof window !== "undefined" ? window.location.origin : ""}/v1`;
 
+  const managed = installedItems(orderDeployments(status?.deployments ?? []), applications ?? []);
+  const appActions = {busy, onStart: (app: Application) => { void startApplication(app); }, onStop: (id: string) => { void action(() => post(`apps/${id}/stop`)); }, onUninstall: uninstallApplication};
   const current = views[view];
-  return <TaskShell title={authenticated ? current.title : "AI App Store"} description={authenticated ? current.description : "探索模型，開始使用。"} lang="zh-TW" wide actions={<>
+  return <TaskShell title={current.title} description={current.description} centered={!authenticated} lang="zh-TW" wide actions={<>
     {authenticated && (Object.entries(views) as [View, typeof views[View]][]).map(([id, item]) => <CornerTip key={id} tip={item.title}><button type="button" className={`${cornerLink} flex size-6 items-center justify-center`} aria-label={item.title} aria-current={view === id ? "page" : undefined} onClick={() => { setView(id); window.scrollTo({ top: 0 }); }}><item.icon className="size-5" /></button></CornerTip>)}
     <TaskThemeToggle lang="zh-TW" />
   </>}>
     {error && <div role="alert" className="mb-6 flex items-start justify-between gap-4 rounded-xl border p-4 text-sm"><p className="min-w-0 break-words">{error}</p><Button variant="ghost" size="icon-sm" aria-label="關閉訊息" onClick={() => setError("")}><X /></Button></div>}
-    {authenticated === null ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />連線中</p> : !authenticated ? <form className="mx-auto mt-16 max-w-sm space-y-5" onSubmit={e => { e.preventDefault(); void action(async () => { await post("session", { username, password }); setPassword(""); setAuthenticated(true); }); }}>
-      <KeyRound className="size-6" /><h2 className="text-2xl font-medium">登入 AI App Store</h2>
+    {authenticated === null ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />連線中</p> : !authenticated ? <form className="mx-auto w-full max-w-sm space-y-5" onSubmit={e => { e.preventDefault(); void action(async () => { await post("session", { username, password }); setPassword(""); setAuthenticated(true); }); }}>
+      <KeyRound className="size-6" /><h1 className="text-2xl font-medium">登入 AI App Store</h1>
       <label className="block space-y-2"><span className="text-sm">帳號</span><Input name="username" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required /></label>
       <label className="block space-y-2"><span className="text-sm">密碼</span><Input name="password" autoComplete="current-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
       <Button type="submit" disabled={busy || !username || !password} className="w-full">{busy ? "登入中" : "登入"}</Button>
     </form> : <>
       <ApplicationProgress apps={applications ?? []} now={updatedAt} />
       <JobBanner status={status} recipes={recipes} now={updatedAt} onUse={openWorkspace} onModels={() => setView("models")} onCancel={id => void action(() => api(`jobs/${id}`, { method: "DELETE" }))} />
-      <div hidden={view !== "store"}><CatalogBrowser applications={applications} onStartApp={app => void startApplication(app)} onStopApp={id => void action(() => post(`apps/${id}/stop`))} onUninstallApp={async id => { setBusy(true); try { await post(`apps/${id}/uninstall`); await refresh(); } catch (error) { setError(errorMessage(error)); throw error; } finally { setBusy(false); } }} recipes={recipes} status={status} busy={busy} active={view === "store"} onPreview={recipe => void preview(recipe)} onUse={openWorkspace} /></div>
-      {view === "models" && <section className="space-y-5" aria-label="已安裝模型">{!status?.deployments.length && <Empty onStore={() => setView("store")} />}<div className="space-y-4">{orderDeployments(status?.deployments ?? []).map(d => <Card key={d.alias}><CardContent className="space-y-4 pt-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><h3 className="text-sm font-medium">{d.title}</h3><p className="mt-1 text-xs text-muted-foreground">{phaseLabels[d.phase]} · {mib(d.engine === "openvino" ? d.ram_mib : d.vram_mib)}{d.active_requests ? ` · ${d.active_requests} 個請求` : ""}</p></div><div className="flex gap-2">{d.ready || d.phase === "unhealthy" ? <><Button size="sm" variant="outline" disabled={busy || d.active_requests > 0} onClick={() => void action(() => post(`deployments/${d.alias}/stop`))}><Square />停止</Button>{d.ready && <Button size="sm" onClick={() => openWorkspace(d.alias)}>使用</Button>}</> : <Button size="sm" disabled={busy || ["installing", "starting", "stopping"].includes(d.phase)} onClick={() => { const recipe = recipes.find(r => r.id === d.recipe_id); if (recipe) void preview(recipe); }}>{d.installed ? "啟動" : "重試安裝"}</Button>}</div></div>{d.error && <p className="break-words text-xs text-muted-foreground">{d.error}</p>}{d.ready && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 px-3 py-2"><code className="min-w-0 flex-1 break-all font-mono text-xs">{modelEndpoint(d.alias)}</code><div className="flex items-center gap-1"><CopyButton variant="ghost" size="icon-sm" label={`複製 ${d.title} endpoint`} value={() => modelEndpoint(d.alias)} onError={setError} /><CopyButton variant="ghost" size="sm" label={`複製 ${d.title} 測試指令`} icon={<Terminal />} value={() => api<{ key: string }>("api-key").then(({ key }) => inferenceCommand(d, modelEndpoint(d.alias), key, /Windows/i.test(navigator.userAgent) ? "powershell" : "posix"))} onError={setError}>測試指令</CopyButton></div></div>}</CardContent></Card>)}</div></section>}
+      <div hidden={view !== "store"}><CatalogBrowser applications={applications} onStartApp={app => void startApplication(app)} onStopApp={id => void action(() => post(`apps/${id}/stop`))} onUninstallApp={uninstallApplication} recipes={recipes} status={status} busy={busy} active={view === "store"} onPreview={recipe => void preview(recipe)} onUse={openWorkspace} /></div>
+      {view === "models" && <section className="space-y-5" aria-label="已安裝模型與應用">{!managed.length && <Empty onStore={() => setView("store")} />}<div className="space-y-4">{managed.map(item => { if (item.kind === "application") return <ApplicationCard key={`app:${item.id}`} app={item.app} installedView {...appActions} />; const d = item.model; return <Card key={`model:${d.alias}`}><CardContent className="space-y-4 pt-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><h3 className="text-sm font-medium">{d.title}</h3><p className="mt-1 text-xs text-muted-foreground">{phaseLabels[d.phase]} · {mib(d.engine === "openvino" ? d.ram_mib : d.vram_mib)}{d.active_requests ? ` · ${d.active_requests} 個請求` : ""}</p></div><div className="flex gap-2">{d.ready || d.phase === "unhealthy" ? <><Button size="sm" variant="outline" disabled={busy || d.active_requests > 0} onClick={() => void action(() => post(`deployments/${d.alias}/stop`))}><Square />停止</Button>{d.ready && <Button size="sm" onClick={() => openWorkspace(d.alias)}>使用</Button>}</> : <Button size="sm" disabled={busy || ["installing", "starting", "stopping"].includes(d.phase)} onClick={() => { const recipe = recipes.find(r => r.id === d.recipe_id); if (recipe) void preview(recipe); }}>{d.installed ? "啟動" : "重試安裝"}</Button>}</div></div>{d.error && <p className="break-words text-xs text-muted-foreground">{d.error}</p>}{d.ready && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 px-3 py-2"><code className="min-w-0 flex-1 break-all font-mono text-xs">{modelEndpoint(d.alias)}</code><div className="flex items-center gap-1"><CopyButton variant="ghost" size="icon-sm" label={`複製 ${d.title} endpoint`} value={() => modelEndpoint(d.alias)} onError={setError} /><CopyButton variant="ghost" size="sm" label={`複製 ${d.title} 測試指令`} icon={<Terminal />} value={() => api<{ key: string }>("api-key").then(({ key }) => inferenceCommand(d, modelEndpoint(d.alias), key, /Windows/i.test(navigator.userAgent) ? "powershell" : "posix"))} onError={setError}>測試指令</CopyButton></div></div>}</CardContent></Card>; })}</div></section>}
       <div hidden={view !== "workspace"}><Workspace status={status} recipes={recipes} preferredModel={preferredModel} request={workspaceRequest} onStore={() => setView("store")} onModels={() => setView("models")} onRefresh={refresh} /></div>
       {view === "status" && <StatusPanel status={status} connected={connected} onLogout={() => void action(async () => { await api("session", { method: "DELETE" }); setAuthenticated(false); setStatus(null); setConnected(null); setApplications(null); }, false)} />}
     </>}

@@ -139,8 +139,8 @@ function HubResults({ category, query, recipes, status, busy, active, onPreview,
     return () => observer.disconnect();
   }, [active, next, loading, error, loadPage]);
 
-  return <section className="space-y-4" aria-label="Hugging Face 模型">
-    <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-sm font-medium">Hugging Face</h2><span className="text-xs text-muted-foreground">已載入 {visibleModels.length} 個模型</span></div>
+  return <section className="space-y-4" aria-label="尚未驗證或支援的模型">
+    <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-sm font-medium">尚未驗證或支援</h2><span className="text-xs text-muted-foreground">已載入 {visibleModels.length} 個模型</span></div>
     <div className="grid gap-4 md:grid-cols-2">{orderHubModels(visibleModels, allRecipes, status).map(model => { const knownRecipe = allRecipes.find(r => r.hf_repo === model.id); const compatibility = hubCompatibility(model, intel); const deployment = status?.deployments.find(d => d.recipe_id === knownRecipe?.id); return <Card key={model.id} data-hub-model={model.id}><CardContent className="flex h-full flex-col gap-4 pt-5">
       <a href={model.source_url} target="_blank" rel="noreferrer" className="flex min-w-0 items-start justify-between gap-3 text-sm font-medium"><span className="break-all">{model.id}</span><ArrowUpRight className="size-4 shrink-0" /></a>
       <div className="flex flex-wrap gap-2">{model.pipeline_tag && <Badge variant="secondary" className="max-w-full whitespace-normal break-all">{capabilityLabels[model.pipeline_tag] || model.pipeline_tag}</Badge>}{model.gated && <Badge variant="outline">需接受授權</Badge>}</div>
