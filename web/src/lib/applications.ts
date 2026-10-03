@@ -5,3 +5,8 @@ export const applicationPage = (id: string) => `/application.html?id=${encodeURI
 export function orderApplications(apps: Application[], query: string) {
   return apps.filter(app => `${app.title} ${app.space} ${app.description}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => Number(b.phase === "ready") - Number(a.phase === "ready") || b.likes - a.likes);
 }
+export const managedApplication = (app: Application) => app.installed || applicationBusy(app) || app.phase === "error";
+export function installedItems<T extends {alias: string; phase: string}>(models: T[], apps: Application[]) {
+  const rows = [...models.map(model => ({kind: "model" as const, id: model.alias, phase: model.phase, model})), ...apps.filter(managedApplication).map(app => ({kind: "application" as const, id: app.id, phase: app.phase, app}))];
+  return rows.sort((a, b) => Number(b.phase === "ready") - Number(a.phase === "ready"));
+}

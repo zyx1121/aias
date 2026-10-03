@@ -121,7 +121,7 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
         if (!await authenticated(request)) { reply(response, 401, {error: {message: "請先登入。"}}); return; }
         const parts = url.pathname.split("/").filter(Boolean);
         const id = parts[3]; const action = parts[4];
-        if (parts.length === 3 && request.method === "GET") { reply(response, 200, {applications: manager.list(), version: "0.4.0-dev.1", revision}); return; }
+        if (parts.length === 3 && request.method === "GET") { reply(response, 200, {applications: manager.list(), version: "0.4.0-dev.2", revision}); return; }
         if (!id || !getRecipe(id) || parts.length !== 5 || request.method !== "POST") { reply(response, 404, {error: {message: "找不到這個操作。"}}); return; }
         const parsed = JSON.parse(await body(request) || "{}");
         if (Object.keys(parsed).length > 0) throw new Error("應用使用已驗證的預設設定。");

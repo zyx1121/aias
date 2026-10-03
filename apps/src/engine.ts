@@ -23,17 +23,19 @@ export class DockerEngine implements Engine {
   constructor(readonly options: DockerOptions) {
     if (!/^aias-apps:(sha-[a-f0-9]{40}|development)$/.test(options.image)) throw new Error("Invalid application image tag");
   }
-  private command(args: string[], signal?: AbortSignal, input?: string, timeout = 20 * 60_000): Promise<string> {
+  private command(args: string[], signal?: AbortSignal, input?: string, timeout = 20 * 60_000, environment: Record<string, string> = {}): Promise<string> {
     return new Promise((resolve, reject) => {
       const command = this.options.distro ? "wsl.exe" : "docker";
       const prefix = this.options.distro ? ["--distribution", this.options.distro, "--user", "root", "--exec", "docker"] : [];
-      const child = spawn(command, [...prefix, ...args], {windowsHide: true, signal, stdio: ["pipe", "pipe", "pipe"]});
-      let output = "";
+      const env = {...process.env, ...environment};
+      if (this.options.distro && Object.keys(environment).length) env.WSLENV = [process.env.WSLENV, ...Object.keys(environment)].filter(Boolean).join(":");
+      const child = spawn(command, [...prefix, ...args], {env, windowsHide: true, signal, stdio: ["pipe", "pipe", "pipe"]});
+      let output = ""; let errors = "";
       const timer = setTimeout(() => child.kill(), timeout);
       child.stdout.on("data", data => { if (output.length < 2 * 1024 * 1024) output += data.toString(); });
-      child.stderr.resume();
+      child.stderr.on("data", data => { errors = (errors + data.toString()).slice(-4000); });
       child.once("error", () => { clearTimeout(timer); reject(new Error(signal?.aborted ? "已取消。" : "Docker 執行環境無法啟動。")); });
-      child.once("close", code => { clearTimeout(timer); code === 0 ? resolve(output.trim()) : reject(new Error(signal?.aborted ? "已取消。" : "應用容器操作未完成，請查看執行記錄。")); });
+      child.once("close", code => { clearTimeout(timer); if (code !== 0 && errors && !signal?.aborted) console.error("Application container failure:", errors); code === 0 ? resolve((output + (args[0] === "logs" ? errors : "")).trim()) : reject(new Error(signal?.aborted ? "已取消。" : "應用容器操作未完成，請查看執行記錄。")); });
       child.stdin.on("error", () => {}); child.stdin.end(input);
     });
   }
@@ -66,17 +68,20 @@ export class DockerEngine implements Engine {
   private limits(recipe: Recipe) {
     return ["--label", `${owner}=${recipe.id}`, "--memory", `${recipe.ram_mib}m`, "--memory-swap", `${recipe.ram_mib}m`, "--cpus", "4", "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m", "--mount", `type=volume,src=${name(recipe.id)},dst=/data`];
   }
+  private specification(recipe: Recipe) {
+    return recipe.pipeline ? ["--spec", JSON.stringify({...recipe.pipeline, title: recipe.title, space: recipe.space})] : [];
+  }
   async prepare(recipe: Recipe, signal: AbortSignal) {
     await this.command(["volume", "create", "--label", `${owner}=${recipe.id}`, name(recipe.id)], signal);
     const volumes = JSON.parse(await this.command(["volume", "inspect", name(recipe.id)], signal));
     if (volumes[0]?.Labels?.[owner] !== recipe.id) throw new Error("資料名稱已被其他服務使用。");
     await this.remove(recipe.id, "-prepare");
     signal.throwIfAborted();
-    await this.command(["run", "--rm", "--name", name(recipe.id) + "-prepare", ...this.limits(recipe), this.options.image, "prepare", recipe.worker, "--data", "/data"], signal);
+    await this.command(["run", "--rm", "--name", name(recipe.id) + "-prepare", ...this.limits(recipe), this.options.image, "prepare", recipe.worker, "--data", "/data", ...this.specification(recipe)], signal);
   }
   async start(recipe: Recipe, secret: string, signal: AbortSignal): Promise<Runtime> {
     await this.remove(recipe.id); signal.throwIfAborted();
-    await this.command(["run", "--detach", "--name", name(recipe.id), ...this.limits(recipe), "--publish", "127.0.0.1::7860", "--env-file", "/dev/stdin", this.options.image, "serve", recipe.worker, "--data", "/data", "--port", "7860"], signal, `AIAS_WORKER_SECRET=${secret}\n`);
+    await this.command(["run", "--detach", "--name", name(recipe.id), ...this.limits(recipe), "--publish", "127.0.0.1::7860", "--env", "AIAS_WORKER_SECRET", this.options.image, "serve", recipe.worker, "--data", "/data", "--port", "7860", ...this.specification(recipe)], signal, undefined, 20 * 60_000, {AIAS_WORKER_SECRET: secret});
     const info = await this.inspect(name(recipe.id));
     const port = Number(info?.NetworkSettings?.Ports?.["7860/tcp"]?.[0]?.HostPort);
     if (!Number.isInteger(port) || port < 1024) throw new Error("無法取得應用連線埠。");
@@ -88,7 +93,10 @@ export class DockerEngine implements Engine {
       return response.ok && (await response.json() as {ready?: boolean}).ready === true;
     } catch {
       const info = await this.inspect(name(id));
-      if (!info?.State?.Running) throw new Error("應用初始化或執行失敗，請重試。詳細原因已記錄在容器記錄。");
+      if (!info?.State?.Running) {
+        if (info) console.error("Application startup failure:", (await this.command(["logs", "--tail", "40", name(id)], undefined, undefined, 10000)).slice(-6000));
+        throw new Error("應用初始化或執行失敗，請重試。詳細原因已記錄在容器記錄。");
+      }
       return false;
     }
   }

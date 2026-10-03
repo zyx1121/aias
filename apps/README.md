@@ -1,8 +1,8 @@
 # AIAS applications
 
-The TypeScript gateway preserves the existing Go model API and adds a curated Spaces catalog, application lifecycle, resource admission, and authenticated web-service routing. The first two packages are local adaptations of MagicPrompt and Anime Remove Background. Source and model revisions, licenses, and measured Hugging Face likes are in [NOTICE.md](NOTICE.md).
+The TypeScript gateway preserves the existing Go model API and adds a curated Spaces catalog, application lifecycle, resource admission, and authenticated web-service routing. The catalog includes MagicPrompt, Anime Remove Background, and batch-validated local adaptations of simple Transformers pipeline Spaces. Source and model revisions, licenses, and measured Hugging Face likes are in [NOTICE.md](NOTICE.md).
 
-Both run in CPU containers on Windows WSL 2. NVIDIA reuses the existing `aias` Docker daemon. Intel keeps native OpenVINO inference and uses the independent `aias-applications` distro for applications. Do not start another WSL Docker daemon concurrently. The original Intel model executable is not replaced by a standalone application-gateway deployment. Windows security settings remain enabled. A native Gradio trial was rejected by Application Control on a pandas extension, which is why the delivered application runtime is a Linux container.
+Applications run in CPU containers on Windows WSL 2. NVIDIA reuses the existing `aias` Docker daemon. Intel keeps native OpenVINO inference and uses the independent `aias-applications` distro for applications. Do not start another WSL Docker daemon concurrently. The original Intel model executable is not replaced by a standalone application-gateway deployment. Windows security settings remain enabled. A native Gradio trial was rejected by Application Control on a pandas extension, which is why the delivered application runtime is a Linux container.
 
 ## Lifecycle
 
@@ -32,3 +32,23 @@ python3 test-image.py aias-apps:development
 Run the image command from the repository root instead when using `-f apps/Dockerfile .`. `test-image.py` requires Pillow, creates uniquely named temporary containers and volumes, verifies unauthenticated rejection, actual prompt and PNG outputs, two cached starts, and concurrent requests, and cleans up only its own resources. The integration tests cover host/origin isolation, single-use app tickets, credential stripping, model proxy preservation, stop, restart, and uninstall. Windows MSI CI checks the packaged signed Node runtime, gateway, catalog, and launch page without provisioning WSL on the runner.
 
 The MSI contains a verified image archive, not model weights. Package updates use an immutable git-SHA image tag. Adding a Space requires reviewing its source and dependencies, pinning artifacts, porting cloud-specific behavior, and passing real inference and restart tests on the target hosts. Arbitrary Hub repositories never become executable configuration.
+
+## Batch discovery and promotion
+
+The operator pipeline finds popular Spaces, inspects pinned Python source through the Python AST without importing it, and identifies a single explicit Transformers pipeline. It excludes credential/environment access, remote inference clients, cloud GPU decorators, explicit GPU requirements, custom system packages, unknown dependencies, dynamic model selection, and multi-model workflows. Missing evidence is an exclusion, not proof of compatibility.
+
+A recognized Space is adapted to the shared local Gradio UI for its model and task. Its original Python code, launch commands, and dependency installation scripts never execute. This is a local adaptation of a simple model interface, not a byte-for-byte copy of arbitrary Space frontends. Model access, architecture, tokenizer configuration, license, and weight size are checked before testing. Model and Space revisions remain pinned. Safetensors are preferred; legacy PyTorch state dictionaries use the pinned PyTorch runtime with `weights_only=True` and no custom model code.
+
+Run on the isolated development sandbox, never the user's working PC:
+
+```sh
+cd apps
+npm ci && npm run build
+node dist/scan.js /path/to/scan 1000
+docker build -f Dockerfile -t aias-apps:development ..
+node dist/validate.js /path/to/scan/candidates.json /path/to/validated.json aias-apps:development
+```
+
+The scanner saves candidates, per-Space reasons, counts, and revision-keyed source caches. The validator tests actual inference, private worker authentication, HTML, two launches, and cached restart in bounded containers. Equivalent pipeline specifications share one inference result because they execute identical packaged code and weights; each Space retains its own identity, cache, title, and URL. A failed runtime never enters the output catalog. Promotion copies the validated output to `catalog-validated.json`, reviews its changes, and includes it in CI and the next immutable package. Repeating the batch needs no individual application recipe edits. No scanner or diagnostic controls are exposed in the UI.
+
+Installed applications also appear in Models, mixed with model deployments and ordered with ready services first. The same cards support start, stop, open, and confirmed removal. The store loads applications incrementally.

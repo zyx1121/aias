@@ -21,7 +21,7 @@ export default function ApplicationLaunch() {
         if (!live) return;
         const app = response.applications.find(row => row.id === id);
         if (!app) throw new Error("找不到這個應用。");
-        setTitle(app.title); setPhase(app.phase);
+        setTitle(app.title); setPhase(app.phase === "stopped" && !seenActive ? "preparing" : app.phase);
         if (app.phase === "error") throw new Error(app.error || "啟動未完成，請回商店重試。");
         if (app.phase === "stopped" && (seenActive || ++stoppedChecks > 20)) throw new Error("應用已停止。");
         if (app.phase !== "stopped") seenActive = true;

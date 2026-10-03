@@ -19,7 +19,7 @@ AIAS turns an NVIDIA or Intel Windows PC into a local model host. Browse Hugging
 
 ```json
 GET /health
-{"backend":"go","ok":true,"version":"0.4.0-dev.1"}
+{"backend":"go","ok":true,"version":"0.4.0-dev.2"}
 ```
 
 ## What it does
@@ -32,7 +32,7 @@ GET /health
 
 ## Deploy
 
-Download `aias-0.4.0-dev.1-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.1). This development build is unsigned. It targets an administrator account on Windows 11 x64 with a supported NVIDIA or Intel GPU, a current Windows driver, and sufficient disk space for the selected recipes. WSL 2 is required for NVIDIA inference and for application containers on both GPU vendors.
+Download `aias-0.4.0-dev.2-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.2). This development build is unsigned. It targets an administrator account on Windows 11 x64 with a supported NVIDIA or Intel GPU, a current Windows driver, and sufficient disk space for the selected recipes. WSL 2 is required for NVIDIA inference and for application containers on both GPU vendors.
 
 Run the MSI. Its launcher requests elevation and inspects hardware, selects the matching inference runtime, and starts the Go service and static Next.js app. If WSL needs a restart, setup registers a continuation task for the installing user. Open **AIAS** from the Start menu to continue setup or open the local login page.
 
@@ -41,7 +41,7 @@ The MSI contains the prebuilt service image, native Go executable, static web ap
 For unattended installation, install the files and then provision under the Windows account that owns the WSL distro:
 
 ```powershell
-msiexec /i aias-0.4.0-dev.1-x64.msi /qn /norestart
+msiexec /i aias-0.4.0-dev.2-x64.msi /qn /norestart
 & "$env:ProgramFiles\AIAS Store\scripts\install.ps1"
 ```
 
@@ -84,7 +84,7 @@ For NVIDIA, set node configuration in `/opt/aias/.env` inside WSL. For Intel, se
 | Setting | Purpose | Default |
 |---|---|---|
 | `AIAS_PUBLIC_DOMAIN` | Allowed node hostname and single-label model subdomains | Local access only |
-| `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.4.0-dev.1` |
+| `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.4.0-dev.2` |
 | `AIAS_STATE` | Service state, account hash, session signing secret and inference key | `/state` |
 | `AIAS_HARDWARE_FILE` | Windows inventory, refreshed by `aias-hardware` | `/host/hardware.json` |
 | `AIAS_AUDIO_WORK` | Shared bounded audio decoding workspace | `/work` |
@@ -95,15 +95,15 @@ The scheduler reserves 1,024 MiB for the desktop and 512 MiB as a safety margin.
 
 ## Applications
 
-The Applications category contains reviewed local adaptations of popular Hugging Face Spaces. MagicPrompt and Anime Remove Background use pinned source and model revisions, frozen dependencies, bounded inputs, and CPU execution on both supported PCs. Hugging Face likes order applications; model download counts remain a separate ranking signal.
+The Applications category contains reviewed and batch-validated local adaptations of Hugging Face Spaces. A source inspector filters external services and unsupported environments, then a shared Transformers recipe and real inference tests qualify simple single-model applications. MagicPrompt and Anime Remove Background use pinned source and model revisions, frozen dependencies, bounded inputs, and CPU execution on both supported PCs. Hugging Face likes order applications; model download counts remain a separate ranking signal.
 
-Install or Start opens a separate progress tab. Once the service is ready, that tab opens the application's own web interface. Ready cards and completion banners can reopen it. Stop retains the model cache; Remove deletes the app's own cache and temporary outputs after confirmation. The model workspace is unchanged.
+Install or Start opens a separate progress tab. Once the service is ready, that tab opens the application's own web interface. Ready cards and completion banners can reopen it. Stop retains the model cache; Remove deletes the app's own cache and temporary outputs after confirmation. Installed applications also appear in Models, with ready models and apps first and controls for start, stop, and open.
 
 Application URLs use `https://app-magicprompt.nvidia.aias.zyx.tw/` or the corresponding Intel node. Management uses the existing store login. An app receives an isolated session through a short-lived, single-use launch ticket; it never receives the store cookie or inference key. Local access uses a separate loopback app port. Model URLs and their OpenAI-compatible interfaces keep their existing names.
 
 Each app uses at most four CPU cores and 4 GiB of memory, in its own unprivileged container and data volume. Both Windows and Docker VM memory budgets are checked, including current model reservations. Applications cannot evict models. The first install loads the bundled immutable image and downloads model weights; cached starts need no dependency installation. Windows Application Control blocked a native Gradio dependency during validation, so applications use the same Linux image on both platforms without altering Windows protection settings.
 
-See [application architecture and validation](apps/README.md) and [source licenses](apps/NOTICE.md). These first packages use HTTP and SSE. Arbitrary Spaces, cloud-only ZeroGPU dependencies, external API keys, and WebSocket applications are not automatically supported.
+See [application architecture and validation](apps/README.md) and [source licenses](apps/NOTICE.md). These first packages use HTTP and SSE. The batch workflow admits recognized single-model pipelines after real CPU inference and cached restart. Arbitrary Spaces, cloud-only ZeroGPU dependencies, external API keys, and WebSocket applications require separate support.
 
 ## Automatic catalog checks
 
@@ -155,7 +155,7 @@ Source editing and git may run locally. On Loki's environment, dependency instal
 ```sh
 cd server && go test -race ./... && go vet ./...
 cd ../web && npm ci && npm run typecheck && npm test && npm run lint && npm run build
-cd .. && docker build -f server/Dockerfile -t aias-server:0.4.0-dev.1 .
+cd .. && docker build -f server/Dockerfile -t aias-server:0.4.0-dev.2 .
 ```
 
 Cross-compile `launcher/` for Windows with `GOOS=windows GOARCH=amd64`. Package the tested Docker image as `server-image.tar.gz` with `server-image.sha256`, place it and the launcher, scripts, WSL config and worker sources in `installer/payload/`, then run `installer/build.ps1` on Windows with WiX 6.0.2. CI builds and exercises the service image and verifies silent MSI installation and removal without provisioning its runner.
