@@ -1,0 +1,11 @@
+# Applications
+
+The Applications category contains reviewed and batch-validated local adaptations of Hugging Face Spaces. A source inspector filters external services and unsupported environments, then a shared Transformers recipe and real inference tests qualify simple single-model applications. MagicPrompt and Anime Remove Background use pinned source and model revisions, frozen dependencies, bounded inputs, and CPU execution on both supported PCs. Hugging Face likes order applications; model download counts remain a separate ranking signal.
+
+Install or Start opens a separate progress tab. Once the service is ready, that tab opens the application's own web interface. Ready cards and completion banners can reopen it. Stop retains the model cache; Remove deletes the app's own cache and temporary outputs after confirmation. Installed applications also appear in Models, with ready models and apps first and controls for start, stop, and open.
+
+Application URLs use `https://app-magicprompt.nvidia.aias.zyx.tw/` or the corresponding Intel node. Management uses the existing store login. An app receives an isolated session through a short-lived, single-use launch ticket; it never receives the store cookie or inference key. Local access uses a separate loopback app port. Model URLs and their OpenAI-compatible interfaces keep their existing names.
+
+Each app uses at most four CPU cores and 4 GiB of memory, in its own unprivileged container and data volume. Both Windows and Docker VM memory budgets are checked, including current model reservations. Applications cannot evict models. The first install loads the bundled immutable image and downloads model weights; cached starts need no dependency installation. Windows Application Control blocked a native Gradio dependency during validation, so applications use the same Linux image on both platforms without altering Windows protection settings.
+
+See [application architecture and validation](../apps/README.md) and [source licenses](../apps/NOTICE.md). These first packages use HTTP and SSE. The batch workflow admits recognized single-model pipelines after real CPU inference and cached restart. Arbitrary Spaces, cloud-only ZeroGPU dependencies, external API keys, and WebSocket applications require separate support.
