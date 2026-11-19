@@ -16,6 +16,8 @@ from PIL import Image
 IMAGE = sys.argv[1]
 PREFIX = "aias-app-check-" + secrets.token_hex(4)
 TOKEN = secrets.token_hex(32)
+# The product limit is 4 CPUs per app. A runner with fewer CPUs rejects "--cpus 4".
+CPUS = str(min(4, os.cpu_count() or 1))
 created = []
 volumes = []
 
@@ -67,13 +69,13 @@ try:
         docker("volume", "create", volume)
         container = PREFIX + "-prepare-" + worker
         created.append(container)
-        docker("run", "--rm", "--name", container, "--memory", "4g", "--cpus", "4", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m", "--mount", "type=volume,src=" + volume + ",dst=/data", IMAGE, "prepare", worker, "--data", "/data")
+        docker("run", "--rm", "--name", container, "--memory", "4g", "--cpus", CPUS, "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m", "--mount", "type=volume,src=" + volume + ",dst=/data", IMAGE, "prepare", worker, "--data", "/data")
     for round_number in range(2):
         endpoints = {}
         for worker in ["magicprompt", "anime"]:
             name = PREFIX + "-" + worker
             created.append(name)
-            docker("run", "--detach", "--name", name, "--memory", "4g", "--memory-swap", "4g", "--cpus", "4", "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m", "--mount", "type=volume,src=" + name + ",dst=/data", "--publish", "127.0.0.1::7860", "--env-file", "/dev/stdin", IMAGE, "serve", worker, "--data", "/data", "--port", "7860", input="AIAS_WORKER_SECRET=" + TOKEN + "\n")
+            docker("run", "--detach", "--name", name, "--memory", "4g", "--memory-swap", "4g", "--cpus", CPUS, "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m", "--mount", "type=volume,src=" + name + ",dst=/data", "--publish", "127.0.0.1::7860", "--env-file", "/dev/stdin", IMAGE, "serve", worker, "--data", "/data", "--port", "7860", input="AIAS_WORKER_SECRET=" + TOKEN + "\n")
             info = json.loads(docker("inspect", name))[0]
             assert info["HostConfig"]["ReadonlyRootfs"] and info["HostConfig"]["Memory"] == 4 * 1024 ** 3
             assert info["NetworkSettings"]["Ports"]["7860/tcp"][0]["HostIp"] == "127.0.0.1"
