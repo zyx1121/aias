@@ -21,13 +21,27 @@ type DockerDriver struct {
 	Compose string
 	mu      sync.Mutex
 	client  *http.Client
+	// exec and smi are the only two places the driver leaves the process.
+	// Tests replace them to record the exact docker arguments.
+	exec dockerExec
+	smi  func(ctx context.Context) ([]byte, error)
 }
 
+type dockerExec func(ctx context.Context, env []string, progress func(string), args []string) (string, error)
+
 func NewDockerDriver(compose string) *DockerDriver {
-	return &DockerDriver{Compose: compose, client: &http.Client{Timeout: 15 * time.Minute}}
+	return &DockerDriver{Compose: compose, client: &http.Client{Timeout: 15 * time.Minute}, exec: runDocker, smi: runNvidiaSMI}
 }
 
 func (d *DockerDriver) command(ctx context.Context, env []string, progress func(string), args ...string) (string, error) {
+	return d.exec(ctx, env, progress, args)
+}
+
+func runNvidiaSMI(ctx context.Context) ([]byte, error) {
+	return exec.CommandContext(ctx, "nvidia-smi", "--query-gpu=name,memory.total,memory.used,memory.free", "--format=csv,noheader,nounits").Output()
+}
+
+func runDocker(ctx context.Context, env []string, progress func(string), args []string) (string, error) {
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Env = append(os.Environ(), env...)
 	var tail bytes.Buffer
@@ -77,8 +91,7 @@ func (d *DockerDriver) compose(ctx context.Context, env []string, progress func(
 func (d *DockerDriver) Stats(ctx context.Context) (GPU, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "nvidia-smi", "--query-gpu=name,memory.total,memory.used,memory.free", "--format=csv,noheader,nounits")
-	out, err := cmd.Output()
+	out, err := d.smi(ctx)
 	if err != nil {
 		return GPU{}, errors.New("NVIDIA GPU is unavailable")
 	}
