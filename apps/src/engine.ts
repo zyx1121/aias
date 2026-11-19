@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import type { Recipe } from "./catalog.js";
 
@@ -66,7 +67,7 @@ export class DockerEngine implements Engine {
     await Promise.race([this.prepared, new Promise<never>((_, reject) => { if (signal.aborted) reject(new Error("已取消。")); else signal.addEventListener("abort", () => reject(new Error("已取消。")), {once: true}); })]);
   }
   private limits(recipe: Recipe) {
-    return ["--label", `${owner}=${recipe.id}`, "--memory", `${recipe.ram_mib}m`, "--memory-swap", `${recipe.ram_mib}m`, "--cpus", "4", "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m", "--mount", `type=volume,src=${name(recipe.id)},dst=/data`];
+    return ["--label", `${owner}=${recipe.id}`, "--memory", `${recipe.ram_mib}m`, "--memory-swap", `${recipe.ram_mib}m`, "--cpus", String(Math.min(4, availableParallelism())), "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m", "--mount", `type=volume,src=${name(recipe.id)},dst=/data`];
   }
   private specification(recipe: Recipe) {
     return recipe.pipeline ? ["--spec", JSON.stringify({...recipe.pipeline, title: recipe.title, space: recipe.space})] : [];
