@@ -22,10 +22,10 @@ import { orderDeployments } from "@/lib/model-launch";
 import { api, post, mib, phaseLabels, errorMessage, type Job, type Recipe, type Status, type Plan } from "@/lib/api";
 
 const views = {
-  store: { title: "商店", description: "探索 Hugging Face，找到適合的模型與應用。" },
-  models: { title: "模型", description: "管理已安裝的模型與應用。" },
-  workspace: { title: "工作台", description: "選擇模型，開始對話、創作或處理音訊。" },
-  status: { title: "狀態", description: "查看執行環境用量與服務連線。" },
+  store: { title: "商店" },
+  models: { title: "模型" },
+  workspace: { title: "工作台" },
+  status: { title: "狀態" },
 } as const;
 type View = keyof typeof views;
 
@@ -162,7 +162,7 @@ export function StoreApp() {
   const managed = installedItems(orderDeployments(status?.deployments ?? []), applications ?? []);
   const appActions = {busy, onStart: (app: Application) => { void startApplication(app); }, onStop: (id: string) => { void action(() => post(`apps/${id}/stop`)); }, onUninstall: uninstallApplication};
   const current = views[view];
-  return <TaskShell title={current.title} description={current.description} centered={!authenticated} lang="zh-TW" wide actions={<>
+  return <TaskShell title={current.title} centered={!authenticated} lang="zh-TW" wide actions={<>
     {authenticated && (Object.entries(views) as [View, typeof views[View]][]).map(([id, item]) => <button key={id} type="button" className={cornerLink} aria-current={view === id ? "page" : undefined} onClick={() => { setView(id); window.scrollTo({ top: 0 }); }}>{item.title}</button>)}
     <TaskThemeToggle lang="zh-TW" />
   </>}>
