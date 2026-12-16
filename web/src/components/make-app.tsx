@@ -81,7 +81,7 @@ export function MakeApp({ editing, onChanged, apps, actions }: { editing: {id?: 
       <div className="flex flex-wrap gap-2">{ideas.map(idea => <Button key={idea.label} type="button" size="sm" variant="outline" disabled={making} onClick={() => setDraft(idea.prompt)}>{idea.label}</Button>)}</div>
       {alert}
       <Button type="submit" className="w-full sm:ml-auto sm:flex sm:w-auto" disabled={making || !draft.trim()}>{making ? <><LoaderCircle className="motion-safe:animate-spin" />製作中…</> : "開始做"}</Button>
-      <p className="text-xs text-muted-foreground">大約 20 秒做好，做好就能直接用，也能繼續說要改什麼。</p>
+      <p className="text-xs text-muted-foreground">按開始做，大約 20 秒就能用。</p>
     </form>
     {apps.length > 0 && <section aria-label="你做的應用" className="space-y-4"><h2 className="text-sm font-medium">你做的應用</h2><div className="grid gap-4">{apps.map(app => <ApplicationCard key={app.id} app={app} {...actions} />)}</div></section>}
   </div>;
