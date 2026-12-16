@@ -82,7 +82,7 @@ export function MakeApp({ editing, onChanged }: { editing: {id?: string; at: num
       <form onSubmit={send} className="flex items-end gap-2">{input("想改什麼？", 2)}<Button type="submit" variant="outline" disabled={making || !draft.trim()}>送出</Button></form>
     </section>
     <section aria-label={title || "應用"} className="flex min-h-screen flex-col gap-3 lg:min-h-0">
-      <p className="text-sm"><span className="font-medium">{title}</span><span className="ml-3 text-muted-foreground">用商店的聊天模型</span></p>
+      <p className="text-sm font-medium">{title}</p>
       {frame ? <iframe title={title} src={frame} className="min-h-0 w-full flex-1 rounded-xl border bg-background" /> : <div className="flex flex-1 items-center justify-center rounded-xl border text-sm text-muted-foreground"><LoaderCircle className="mr-2 size-4 motion-safe:animate-spin" />正在啟動</div>}
     </section>
   </div>;
