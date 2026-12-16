@@ -25,3 +25,13 @@ These applications use the packaged shared UI and inference worker. Upstream Spa
 | [siddqamar/SentimentReveal](https://huggingface.co/spaces/siddqamar/SentimentReveal/tree/5b6d211394ed5f742d0b8fc783fa64f99e4581a2) | [nlptown/bert-base-multilingual-uncased-sentiment](https://huggingface.co/nlptown/bert-base-multilingual-uncased-sentiment/tree/8f6f4e3a8f70be4b65d3a4a8762b6d781cda240d) | mit |
 | [Walid-Ahmed/arabic-sentiment-classification](https://huggingface.co/spaces/Walid-Ahmed/arabic-sentiment-classification/tree/a38fe5fb6276c61fa0abc09df643092b2c21fac5) | [Walid-Ahmed/arabic-sentiment-model](https://huggingface.co/Walid-Ahmed/arabic-sentiment-model/tree/bb4073859bcca411c9414ab4b2ea65a00ccaab85) | apache-2.0 |
 | [tharunayak14/Text-Summarization](https://huggingface.co/spaces/tharunayak14/Text-Summarization/tree/b0231d06d9061998007d9c59aca294bd7b50469e) | [sshleifer/distilbart-cnn-12-6](https://huggingface.co/sshleifer/distilbart-cnn-12-6/tree/a4f8f3ea906ed274767e9906dbaede7531d660ff) | apache-2.0 |
+
+## Batch-validated original Spaces
+
+These applications run the Space's own code at the pinned revision, in a container with no network while serving. The catalog records the exact packages and model commits that passed validation; installation reinstalls from that record. Space source code and models keep their respective licenses.
+
+| Space | Reported license | Models downloaded at run time |
+|---|---|---|
+| [bookbot/Image-Upscaling-Playground](https://huggingface.co/spaces/bookbot/Image-Upscaling-Playground/tree/7a26731f0747b6e3ea2b47793c44c5c85e8b0a1b) | Apache-2.0 | None, weights ship in the Space |
+| [awacke1/Image-to-Line-Drawings](https://huggingface.co/spaces/awacke1/Image-to-Line-Drawings/tree/d538a3f9fff7662a5685bce67848c5a16821507f) | MIT | None, weights ship in the Space |
+| [ghostai1/CPU-only-Zero-Shot-Text-Classification](https://huggingface.co/spaces/ghostai1/CPU-only-Zero-Shot-Text-Classification/tree/a751845449e61904b999158f83e59236fa2e271a) | Apache-2.0 | [facebook/bart-large-mnli](https://huggingface.co/facebook/bart-large-mnli/tree/d7645e127eaf1aefc7862fd59a17a5aa8558b8ce), MIT |

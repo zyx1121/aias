@@ -61,6 +61,10 @@ def prepare(data: Path):
     venv = data / "venv"
     if not (venv / "bin" / "python").exists():
         subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", str(venv)], check=True)
+    # Large wheels unpack in temporary space: keep it on the app volume, not the container's small /tmp.
+    temporary = data / "tmp"
+    temporary.mkdir(exist_ok=True)
+    os.environ["TMPDIR"] = str(temporary)
     pip = [str(venv / "bin" / "pip"), "install", "--no-cache-dir", "--disable-pip-version-check", "--progress-bar", "off",
            "--extra-index-url", "https://download.pytorch.org/whl/cpu"]
     lock = SPEC.get("lock")
@@ -74,7 +78,8 @@ def prepare(data: Path):
         import importlib.metadata as metadata
         constraints = data / "constraints.txt"
         constraints.write_text("\n".join(f"{name}=={metadata.version(name)}" for name in ("torch", "torchvision", "torchaudio") if _installed(name)) + "\n")
-        command = pip + ["-c", str(constraints), f"gradio=={SPEC['sdk_version']}"]
+        # Hugging Face's Space image has requests, and Spaces rely on it without listing it.
+        command = pip + ["-c", str(constraints), f"gradio=={SPEC['sdk_version']}", "requests"]
         requirements = source / "requirements.txt"
         if requirements.exists():
             command += ["-r", str(requirements)]
@@ -87,6 +92,7 @@ def prepare(data: Path):
         changed = sorted(repo for repo, commits in models.items() if commits != lock["models"].get(repo))
         if changed:
             raise SystemExit("A model changed since validation: " + ", ".join(changed))
+    subprocess.run(["rm", "-rf", str(temporary)], check=False)
     (data / "lock.json").write_text(json.dumps({"packages": sorted(line for line in frozen if "==" in line), "models": models}))
 
 

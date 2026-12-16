@@ -22,6 +22,11 @@ export type ModelRoute = {url: string; name: string; network?: string; extra?: R
 export type DockerOptions = {root: string; distro?: string; image: string; model?: ModelRoute};
 const owner = "tw.zyx.aias.application";
 const name = (id: string) => `aias-app-${id}`;
+/** The line that names the error, for operators: not the traceback frames that follow it. */
+export const failureLine = (text: string) => {
+  const lines = text.trim().split("\n").map(line => line.trim()).filter(Boolean);
+  return (lines.findLast(line => /^([A-Za-z_.]*(Error|Exception)\b|ERROR:)/.test(line) && !line.includes("CalledProcessError")) ?? lines.at(-1) ?? "").slice(0, 600);
+};
 
 export class DockerEngine implements Engine {
   private prepared?: Promise<void>;
@@ -40,7 +45,7 @@ export class DockerEngine implements Engine {
       child.stdout.on("data", data => { if (output.length < 2 * 1024 * 1024) output += data.toString(); });
       child.stderr.on("data", data => { errors = (errors + data.toString()).slice(-4000); });
       child.once("error", () => { clearTimeout(timer); reject(new Error(signal?.aborted ? "已取消。" : "Docker 執行環境無法啟動。")); });
-      child.once("close", code => { clearTimeout(timer); if (code !== 0 && errors && !signal?.aborted) console.error("Application container failure:", errors); code === 0 ? resolve((output + (args[0] === "logs" ? errors : "")).trim()) : reject(new Error(signal?.aborted ? "已取消。" : "應用容器操作未完成，請查看執行記錄。")); });
+      child.once("close", code => { clearTimeout(timer); if (code !== 0 && errors && !signal?.aborted) console.error("Application container failure:", errors); code === 0 ? resolve((output + (args[0] === "logs" ? errors : "")).trim()) : reject(Object.assign(new Error(signal?.aborted ? "已取消。" : "應用容器操作未完成，請查看執行記錄。"), {detail: failureLine(errors)})); });
       child.stdin.on("error", () => {}); child.stdin.end(input);
     });
   }

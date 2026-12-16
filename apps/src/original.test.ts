@@ -4,6 +4,7 @@ import { inflateSync } from "node:zlib";
 import { safeRequirement, validLock, validOriginal, validSdkVersion } from "./original-spec.js";
 import { originalFingerprint, versionForRecipe, type Recipe } from "./catalog.js";
 import { picture, sound } from "./probe.js";
+import { failureLine } from "./engine.js";
 
 const lock = {packages: ["gradio==5.50.0", "gradio_imageslider==0.0.20"], models: {"models/briaai/RMBG-1.4": ["2ceba5a5efaf2c5f9a1b5e1ab6e4f3c8f6c1d2e3"]}};
 
@@ -46,4 +47,10 @@ test("synthetic inputs are well formed", () => {
   const wav = sound();
   assert.equal(wav.subarray(0, 4).toString(), "RIFF");
   assert.equal(wav.length, 44 + 32000);
+});
+
+test("a failure names the error, not the traceback", () => {
+  const log = "Traceback (most recent call last):\n  File \"/app/x.py\", line 1\nModuleNotFoundError: No module named 'dill'\nTraceback:\n  File \"/usr/lib/subprocess.py\"\nsubprocess.CalledProcessError: Command returned 1.";
+  assert.equal(failureLine(log), "ModuleNotFoundError: No module named 'dill'");
+  assert.equal(failureLine("ERROR: Cannot install torch==2.11.0\nmore"), "ERROR: Cannot install torch==2.11.0");
 });

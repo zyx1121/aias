@@ -53,7 +53,7 @@ export async function validate(input: string, output: string, image: string) {
         const {recipe, rounds} = await validateOriginal(engine, candidate, signal);
         passed.push(recipe); results.push({space: candidate.space, status: "inference-passed", rounds});
       } catch (error) {
-        results.push({space: candidate.space, status: "failed", error: error instanceof Error ? error.message : String(error)});
+        results.push({space: candidate.space, status: "failed", error: error instanceof Error ? error.message : String(error), detail: (error as {detail?: string}).detail});
       }
       console.log(JSON.stringify(results.at(-1))); save(); continue;
     }

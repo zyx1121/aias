@@ -230,5 +230,145 @@
       "checked_at": "2026-10-03T02:34:04.732Z",
       "fingerprint": "811747acb148a3db340878e422bea8638c5a11163f2e5380b30576b21b17e6bc"
     }
+  },
+  {
+    "id": "image-upscaling-playground-a74a0e78",
+    "title": "Image Upscaling Playground",
+    "description": "上傳圖片，放大 2 倍或 4 倍。",
+    "space": "bookbot/Image-Upscaling-Playground",
+    "revision": "7a26731f0747b6e3ea2b47793c44c5c85e8b0a1b",
+    "likes": 876,
+    "license": "apache-2.0",
+    "ram_mib": 4096,
+    "disk_mib": 8192,
+    "worker": "original",
+    "runtime": "CPU",
+    "original": {
+      "app_file": "app.py",
+      "sdk_version": "6.29.1",
+      "lock": {
+        "packages": [
+          "charset-normalizer==3.5.3",
+          "coloredlogs==15.0.1",
+          "humanfriendly==10.1",
+          "onnxruntime==1.20.0",
+          "requests==2.34.2",
+          "urllib3==2.8.1"
+        ],
+        "models": {}
+      }
+    },
+    "inspection": {
+      "source_sha256": "7d7d074197c41820c32fb14eeac124bbcb19fcbfe4716538af1ac16c4963b81d",
+      "scanner": "original-ast-v1"
+    },
+    "validation": {
+      "runtime": "cpu-original-v1",
+      "rounds": 2,
+      "checked_at": "2026-12-16T09:44:32.820Z",
+      "fingerprint": "7eed2015ba16ac1158f004c7f0568671d97c2aa3da9fa4d33e0c6a89cebfb5c1"
+    }
+  },
+  {
+    "id": "image-to-line-drawings-f4fca368",
+    "title": "✏️Image2Drawing",
+    "description": "上傳照片，轉成線稿。",
+    "space": "awacke1/Image-to-Line-Drawings",
+    "revision": "d538a3f9fff7662a5685bce67848c5a16821507f",
+    "likes": 501,
+    "license": "mit",
+    "ram_mib": 4096,
+    "disk_mib": 8192,
+    "worker": "original",
+    "runtime": "CPU",
+    "original": {
+      "app_file": "app.py",
+      "sdk_version": "5.42.0",
+      "lock": {
+        "packages": [
+          "aiofiles==24.1.0",
+          "charset-normalizer==3.5.3",
+          "ffmpy==1.0.0",
+          "gradio==5.42.0",
+          "gradio_client==1.11.1",
+          "huggingface_hub==0.36.2",
+          "pandas==2.3.3",
+          "pillow==11.3.0",
+          "pydantic==2.11.10",
+          "pydantic_core==2.33.2",
+          "requests==2.34.2",
+          "ruff==0.17.7",
+          "starlette==0.52.1",
+          "tomlkit==0.13.3",
+          "torchvision==0.23.0+cpu",
+          "tzdata==2026.6",
+          "urllib3==2.8.1",
+          "websockets==15.0.1"
+        ],
+        "models": {}
+      }
+    },
+    "inspection": {
+      "source_sha256": "92c1f5dfa8fe65bfeba21d51d1895b6b3485695e4ced217e6b2e07a88a04f86c",
+      "scanner": "original-ast-v1"
+    },
+    "validation": {
+      "runtime": "cpu-original-v1",
+      "rounds": 2,
+      "checked_at": "2026-12-16T09:45:41.930Z",
+      "fingerprint": "11ad0d15d325a289f2ce51846b68a12a4ac0ded9058879257167f68d6321232b"
+    }
+  },
+  {
+    "id": "cpu-only-zero-shot-text-classificat-94dbfbcf",
+    "title": "CPU Only Zero Shot Text Classification",
+    "description": "輸入文字與自訂類別，判斷文字屬於哪一類。",
+    "space": "ghostai1/CPU-only-Zero-Shot-Text-Classification",
+    "revision": "a751845449e61904b999158f83e59236fa2e271a",
+    "likes": 5,
+    "license": "apache-2.0",
+    "ram_mib": 4096,
+    "disk_mib": 8192,
+    "worker": "original",
+    "runtime": "CPU",
+    "original": {
+      "app_file": "app.py",
+      "sdk_version": "5.31.0",
+      "lock": {
+        "packages": [
+          "aiofiles==24.1.0",
+          "charset-normalizer==3.5.3",
+          "ffmpy==1.0.0",
+          "gradio==5.31.0",
+          "gradio_client==1.10.1",
+          "pandas==2.3.3",
+          "pillow==11.3.0",
+          "pydantic==2.11.10",
+          "pydantic_core==2.33.2",
+          "requests==2.34.2",
+          "ruff==0.17.7",
+          "starlette==0.52.1",
+          "tomlkit==0.13.3",
+          "tzdata==2026.6",
+          "urllib3==2.8.1",
+          "websockets==15.0.1"
+        ],
+        "models": {
+          "models/facebook/bart-large-mnli": [
+            "d7645e127eaf1aefc7862fd59a17a5aa8558b8ce"
+          ]
+        }
+      }
+    },
+    "inspection": {
+      "source_sha256": "a88b1433f54df612b23d645943a652eb3b474d33adc6eb2fb0fb1d058aa9f8a1",
+      "scanner": "original-ast-v1"
+    },
+    "validation": {
+      "runtime": "cpu-original-v1",
+      "rounds": 2,
+      "checked_at": "2026-12-16T09:47:51.938Z",
+      "fingerprint": "074a99caa819c534ab98ee7bde6f327d002d408f764dd75abd45fdf52ea8d1ed"
+    }
   }
 ]
