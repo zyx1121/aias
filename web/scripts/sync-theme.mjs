@@ -20,6 +20,7 @@ export function renderTheme(theme) {
   if (theme.name !== 'theme' || theme.type !== 'registry:theme') throw new Error('Expected the ui.zyx.tw theme registry item');
   const sections = ['/* Generated from https://ui.zyx.tw/r/theme.json. Run npm run theme:sync. */'];
   for (const [mode, vars] of Object.entries(theme.cssVars ?? {})) {
+    if (mode === 'dark') continue; // The store is light only.
     const selector = { light: ':root', dark: '.dark', theme: '@theme inline' }[mode];
     if (!selector) throw new Error(`Unsupported theme mode: ${mode}`);
     sections.push(rule(selector, Object.fromEntries(Object.entries(vars).map(([key, value]) => [`--${key}`, value]))));

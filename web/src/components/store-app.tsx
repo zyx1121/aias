@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, KeyRound, LoaderCircle, Square, Terminal, X } from "lucide-react";
 import { TaskShell } from "@/components/task-shell";
-import { TaskThemeToggle } from "@/components/task-theme";
 import { cornerLink } from "@/components/corners";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -170,7 +169,6 @@ export function StoreApp() {
   const current = views[view];
   return <TaskShell title={current.title} centered={!authenticated} lang="zh-TW" wide actions={<>
     {authenticated && (Object.entries(views) as [View, typeof views[View]][]).map(([id, item]) => <button key={id} type="button" className={cornerLink} aria-current={view === id ? "page" : undefined} onClick={() => { if (id === "make" && view === "make") setEditing({at: Date.now()}); setView(id); window.scrollTo({ top: 0 }); }}>{item.title}</button>)}
-    <TaskThemeToggle lang="zh-TW" />
   </>}>
     {error && <div role="alert" className="mb-6 flex items-start justify-between gap-4 rounded-xl border p-4 text-sm"><p className="min-w-0 break-words">{error}</p><Button variant="ghost" size="icon-sm" aria-label="關閉訊息" onClick={() => setError("")}><X /></Button></div>}
     {authenticated === null ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />連線中</p> : !authenticated ? <form className="mx-auto w-full max-w-sm space-y-5" onSubmit={e => { e.preventDefault(); void action(async () => { await post("session", { username, password }); setPassword(""); setAuthenticated(true); }); }}>

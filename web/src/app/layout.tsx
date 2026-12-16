@@ -8,5 +8,5 @@ export const metadata: Metadata = {
   description: "Browse models and create with AI.",
 };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return <html lang="zh-TW" className="dark antialiased" suppressHydrationWarning><body><Providers>{children}</Providers></body></html>;
+  return <html lang="zh-TW" className="antialiased" style={{colorScheme: "light"}}><body><Providers>{children}</Providers></body></html>;
 }
