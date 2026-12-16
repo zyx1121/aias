@@ -19,7 +19,7 @@ import { applicationPage, installedItems, type Application } from "@/lib/applica
 import { JobBanner } from "@/components/job-banner";
 import { MakeApp } from "@/components/make-app";
 import { orderDeployments, workspaceMode, workspaceModes, type WorkspaceMode } from "@/lib/model-launch";
-import { api, post, mib, phaseLabels, errorMessage, type Job, type Recipe, type Status, type Plan, offlineMessage } from "@/lib/api";
+import { api, post, mib, phaseLabels, errorMessage, type Job, type Recipe, type Status, type Plan, offlineMessage, Unreachable } from "@/lib/api";
 
 const views = {
   store: { title: "商店" },
@@ -83,7 +83,7 @@ export function StoreApp() {
         next.availability = legacyPlans.current.values;
       }
       setStatus(next); setUpdatedAt(Date.now()); setConnected(true); setError(current => current === offlineMessage ? "" : current);
-    } catch (e) { setConnected(false); setError(e instanceof TypeError ? offlineMessage : errorMessage(e)); }
+    } catch (e) { setConnected(false); setError(e instanceof TypeError || e instanceof Unreachable ? offlineMessage : errorMessage(e)); }
     finally { refreshing.current = false; }
   }, []);
 
