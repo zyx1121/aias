@@ -5,13 +5,6 @@
   --muted-foreground: oklch(0.54 0 0);
 }
 
-.dark {
-  --background: oklch(0 0 0);
-  --muted-foreground: oklch(0.65 0 0);
-  --sidebar-primary: oklch(0.922 0 0);
-  --sidebar-primary-foreground: oklch(0.205 0 0);
-}
-
 @theme inline {
   --text-xs: 0.875rem;
   --text-xs--line-height: 1.25rem;

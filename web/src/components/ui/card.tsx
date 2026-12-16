@@ -68,6 +68,17 @@ function CardAction({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+/** The actions of a card: always at the right, primary action last. */
+function CardActions({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="card-actions"
+      className={cn("ml-auto flex flex-wrap items-center justify-end gap-2", className)}
+      {...props}
+    />
+  )
+}
+
 function CardContent({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -92,6 +103,7 @@ function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 export {
+  CardActions,
   Card,
   CardHeader,
   CardFooter,
