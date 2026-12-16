@@ -61,7 +61,7 @@ function UsageRing({ label, total, free, used: measuredUsed }: { label: string; 
   const used = known ? Math.max(0, Math.min(total, usage)) : undefined;
   const percentage = known ? (used! / total) * 100 : 0;
   const description = known ? `${label}：已用 ${bytes(used)}，總計 ${bytes(total)}，${Math.round(percentage)}%` : `${label}：未取得`;
-  return <Card><CardContent className="flex flex-col items-center gap-4 py-6">
+  return <Card><CardContent className="flex flex-col items-center gap-4">
     <h3 className="text-sm font-medium">{label}</h3>
     <div className="relative size-32" role="img" aria-label={description}>
       <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden="true"><circle cx="60" cy="60" r="50" fill="none" stroke="currentColor" strokeWidth="9" className="text-muted" /><circle cx="60" cy="60" r="50" fill="none" stroke="currentColor" strokeWidth="9" pathLength="100" strokeDasharray={`${percentage} ${100 - percentage}`} className="text-foreground motion-safe:transition-[stroke-dasharray]" /></svg>
