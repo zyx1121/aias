@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage } from "node:http";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Engine } from "./engine.js";
@@ -45,10 +45,11 @@ test("make writes, repairs once, stores and starts an app; a second request chan
     ready: async () => true, stop: async () => {}, uninstall: async () => {},
     check: async source => { checked.push(source); return checked.length === 1 ? "NameError: name 'x' is not defined" : ""; },
   };
-  process.env.AIAS_WRITER_KEY = "writer-key";
+  // The key comes from a file, as on a Windows service with no environment of its own.
+  writeFileSync(join(root, "writer.key"), "writer-key\n");
   const gateway = await listen(() => {}); gateway.server.close();
   const service = await startServer({port: gateway.port, domain: "", upstreamPort: upstream.port, state: join(root, "state"), root, image: "aias-apps:development",
-    writer: {kind: "openai", url: `http://127.0.0.1:${writer.port}/v1/chat/completions`, model: "writer"}}, engine, () => ({total: 65536, free: 65536}));
+    writer: {kind: "openai", url: `http://127.0.0.1:${writer.port}/v1/chat/completions`, model: "writer", keyFile: join(root, "writer.key")}}, engine, () => ({total: 65536, free: 65536}));
   try {
     const post = (body: unknown) => fetch(`http://127.0.0.1:${gateway.port}/api/v1/make`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)});
     const first = await post({prompt: "做一個測試應用"});
@@ -79,6 +80,6 @@ test("make writes, repairs once, stores and starts an app; a second request chan
     assert.equal(getRecipe(made.id), undefined);
     assert.ok(!existsSync(join(root, "state", "made", `${made.id}.json`)));
   } finally {
-    await service.close(); writer.server.close(); upstream.server.close(); rmSync(root, {recursive: true, force: true}); delete process.env.AIAS_WRITER_KEY;
+    await service.close(); writer.server.close(); upstream.server.close(); rmSync(root, {recursive: true, force: true});
   }
 });
