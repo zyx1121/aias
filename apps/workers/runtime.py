@@ -7,7 +7,7 @@ from pathlib import Path
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("operation", choices=["prepare", "serve", "check"])
-    parser.add_argument("worker", choices=["magicprompt", "anime", "pipeline", "made"])
+    parser.add_argument("worker", choices=["magicprompt", "anime", "pipeline", "made", "original"])
     parser.add_argument("--data", required=True)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--spec")
@@ -24,7 +24,7 @@ if __name__ == "__main__":
         os.environ["HF_HUB_OFFLINE"] = "1"
         os.environ["TRANSFORMERS_OFFLINE"] = "1"
     module = __import__(args.worker)
-    if args.worker == "pipeline":
+    if args.worker in ("pipeline", "original"):
         import json
         module.configure(json.loads(args.spec))
     if args.operation == "check":
@@ -48,5 +48,7 @@ if __name__ == "__main__":
         @app.get("/health")
         def health():
             return {"ready": True}
-        app = gr.mount_gradio_app(app, demo.queue(max_size=8, default_concurrency_limit=1), path="/", max_file_size="16mb", blocked_paths=[str(data / "cache")], show_error=False)
+        demo = demo.queue(max_size=8, default_concurrency_limit=1)
+        options = module.mount_options(data) if hasattr(module, "mount_options") else {}
+        app = gr.mount_gradio_app(app, demo, path="/", max_file_size="16mb", blocked_paths=[str(data / "cache"), str(data / "venv"), str(data / "lock.json")], show_error=False, **options)
         uvicorn.run(app, host="0.0.0.0", port=args.port, access_log=False, log_level="warning")
