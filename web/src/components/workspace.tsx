@@ -10,20 +10,19 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api, post, errorMessage, fileDataURL, capabilityLabels, phaseLabels, type Recipe, type Job, type Status } from "@/lib/api";
-import { workspaceMode, workspaceModels, workspaceModes as modes, type WorkspaceMode as Mode, type WorkspaceModel } from "@/lib/model-launch";
+import { workspaceModels, workspaceModes as modes, type WorkspaceMode as Mode, type WorkspaceModel } from "@/lib/model-launch";
 
-export function Workspace({ status, recipes, preferredModel, request, onStore, onModels, onRefresh }: { status: Status | null; recipes: Recipe[]; preferredModel: string; request: number; onStore: () => void; onModels: () => void; onRefresh: () => Promise<void> }) {
-  const preferred = status?.deployments.find(d => d.alias === preferredModel) ?? recipes.find(recipe => recipe.id === preferredModel);
-  const [selection, setSelection] = useState(() => ({ request, mode: workspaceMode(preferred), selected: preferredModel }));
-  if (selection.request !== request) setSelection({ request, mode: workspaceMode(preferred), selected: preferredModel });
-  const { mode, selected } = selection;
+/** Use a model directly. The 製作 page picks the mode; opening a model from 我的 sets the model. */
+export function Workspace({ status, recipes, mode, preferredModel, request, onStore, onModels, onRefresh }: { status: Status | null; recipes: Recipe[]; mode: Mode; preferredModel: string; request: number; onStore: () => void; onModels: () => void; onRefresh: () => Promise<void> }) {
+  const [selection, setSelection] = useState(() => ({ request, mode, selected: preferredModel }));
+  if (selection.request !== request || selection.mode !== mode) setSelection({ request, mode, selected: selection.request !== request ? preferredModel : "" });
+  const { selected } = selection;
   const models = workspaceModels(status?.deployments ?? [], recipes, preferredModel, mode);
   const model = models.find(d => d.alias === selected) ?? models[0];
   const active = model && status?.jobs.some(job => job.alias === model.alias && job.state === "running" && ["install", "start"].includes(job.kind));
   const preparing = active || (model && ["queued", "installing", "starting"].includes(model.phase));
   return <section className="space-y-6">
-    <div className="flex flex-wrap items-center justify-between gap-4">
-      <div className="flex gap-1" aria-label="工作台類型">{modes.map(m => <Button key={m.id} variant={mode === m.id ? "secondary" : "ghost"} onClick={() => setSelection({ request, mode: m.id, selected: "" })} aria-pressed={mode === m.id}>{m.label}</Button>)}</div>
+    <div className="flex flex-wrap items-center justify-end gap-4">
       {model && <NativeSelect aria-label="使用的模型" value={model.alias} onChange={e => setSelection({ request, mode, selected: e.target.value })} className="max-w-full">{models.map(d => <NativeSelectOption key={d.alias} value={d.alias}>{d.title}{!d.ready ? `（${phaseLabels[d.phase] ?? "準備中"}）` : ""}</NativeSelectOption>)}</NativeSelect>}
     </div>
     {model && !model.ready && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/40 p-4 text-sm" role="status"><p>{preparing ? "模型準備中，可以先輸入內容，就緒後即可送出。" : "模型尚未啟動，輸入內容會保留。"}</p>{!preparing && <Button size="sm" variant="outline" onClick={onModels}>前往模型</Button>}</div>}
