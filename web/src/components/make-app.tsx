@@ -62,7 +62,7 @@ export function MakeApp({ editing, onChanged }: { editing: {id?: string; at: num
     finally { setMaking(false); }
   }
 
-  const input = (placeholder: string, rows: number) => <Textarea aria-label={placeholder} placeholder={placeholder} rows={rows} value={draft} disabled={making} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }} />;
+  const input = (placeholder: string, rows: number) => <Textarea aria-label={placeholder} placeholder={placeholder} rows={rows} value={draft} disabled={making} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing && e.keyCode !== 229) e.currentTarget.form?.requestSubmit(); }} />;
   const alert = error && <p role="alert" className="text-sm">{error}</p>;
 
   if (!turns.length) return <form onSubmit={send} className="mx-auto mt-16 w-full max-w-2xl space-y-4">
@@ -81,7 +81,7 @@ export function MakeApp({ editing, onChanged }: { editing: {id?: string; at: num
       {alert}
       <form onSubmit={send} className="flex items-end gap-2">{input("想改什麼？", 2)}<Button type="submit" variant="outline" disabled={making || !draft.trim()}>送出</Button></form>
     </section>
-    <section aria-label={title || "應用"} className="flex min-h-[70vh] flex-col gap-3 lg:min-h-0">
+    <section aria-label={title || "應用"} className="flex min-h-screen flex-col gap-3 lg:min-h-0">
       <p className="text-sm"><span className="font-medium">{title}</span><span className="ml-3 text-muted-foreground">用商店的聊天模型</span></p>
       {frame ? <iframe title={title} src={frame} className="min-h-0 w-full flex-1 rounded-xl border bg-background" /> : <div className="flex flex-1 items-center justify-center rounded-xl border text-sm text-muted-foreground"><LoaderCircle className="mr-2 size-4 motion-safe:animate-spin" />正在啟動</div>}
     </section>
