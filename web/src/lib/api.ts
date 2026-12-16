@@ -20,7 +20,7 @@ export const capabilityLabels: Record<string, string> = { "text-generation": "�
 export const phaseLabels: Record<string, string> = { ready: "已啟動", stopped: "已安裝", installing: "安裝中", starting: "啟動中", stopping: "停止中", error: "需要處理", unhealthy: "執行環境異常" };
 export const offlineMessage = "連不上商店，正在重試。";
 /** Network failures (fetch throws TypeError) read as one plain sentence, never the browser's English text. */
-export function errorMessage(error: unknown) { return error instanceof TypeError ? offlineMessage : error instanceof Error ? error.message : "操作失敗，請稍後再試。"; }
+export function errorMessage(error: unknown) { return error instanceof TypeError ? "連不上商店，請再試一次。" : error instanceof Error ? error.message : "操作失敗，請稍後再試。"; }
 
 export function fileDataURL(file: File): Promise<string> {
   if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error("圖片上限為 5 MB。"));

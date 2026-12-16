@@ -95,7 +95,7 @@ export function MakeApp({ editing, onChanged, apps, actions }: { editing: {id?: 
       {alert}
       <form onSubmit={send} className="flex items-end gap-2 [&>textarea]:flex-1">{input("想改什麼？", 2, "想改什麼？")}<Button type="submit" variant="outline" disabled={making || !draft.trim()}>送出</Button></form>
     </section>
-    <section aria-label={title || "應用"} className="order-first flex h-[70svh] flex-col gap-3 lg:order-none lg:h-auto lg:min-h-0">
+    <section aria-label={title || "應用"} className="order-first flex h-(--made-app-height) flex-col gap-3 lg:order-none lg:h-auto lg:min-h-0">
       <p className="text-sm font-medium">{title}</p>
       {frame ? <iframe title={title} src={frame} className="min-h-0 w-full flex-1 rounded-xl border bg-background" /> : <div className="flex flex-1 items-center justify-center rounded-xl border text-sm text-muted-foreground"><LoaderCircle className="mr-2 size-4 motion-safe:animate-spin" />啟動中…</div>}
     </section>

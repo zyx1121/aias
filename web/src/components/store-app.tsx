@@ -74,7 +74,7 @@ export function StoreApp() {
         next.availability = legacyPlans.current.values;
       }
       setStatus(next); setUpdatedAt(Date.now()); setConnected(true); setError(current => current === offlineMessage ? "" : current);
-    } catch (e) { setConnected(false); setError(errorMessage(e)); }
+    } catch (e) { setConnected(false); setError(e instanceof TypeError ? offlineMessage : errorMessage(e)); }
     finally { refreshing.current = false; }
   }, []);
 
