@@ -126,7 +126,6 @@ _VALUES = {
 }
 
 CSS = """
-.gradio-container { max-width: 72rem !important; padding: 16px !important; }
 .gradio-container h1, .gradio-container h2 { font-size: 1.5rem !important; line-height: 2rem !important; font-weight: 500 !important; }
 .gradio-container h3 { font-size: 1rem !important; line-height: 1.5rem !important; font-weight: 500 !important; }
 .gradio-container button { min-height: 2.5rem; }
@@ -147,8 +146,10 @@ def _head() -> str:
 
 def theme() -> gr.themes.Base:
     base = gr.themes.Base(font=FONT, font_mono=FONT_MONO, primary_hue=gr.themes.colors.neutral, secondary_hue=gr.themes.colors.neutral, neutral_hue=gr.themes.colors.neutral)
-    # The dark values repeat the light ones, so a dark system setting changes nothing.
-    return base.set(**_VALUES, **{f"{name}_dark": value for name, value in _VALUES.items() if hasattr(base, f"{name}_dark")})
+    base = base.set(**_VALUES)
+    # Every dark value repeats its light one, so a dark system setting changes nothing.
+    names = [name for name in vars(base) if not name.startswith("_") and not name.endswith("_dark") and hasattr(base, f"{name}_dark")]
+    return base.set(**{f"{name}_dark": getattr(base, name) for name in names})
 
 
 def options() -> dict:
