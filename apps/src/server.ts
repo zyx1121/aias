@@ -114,7 +114,7 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
     if (prior) await manager.stop(appID);
     saveMade(config.state, recipe);
     await manager.start(appID);
-    return {id: appID, title: recipe.title, reply: prior ? "改好了。" : "做好了，右邊可以直接用。"};
+    return {id: appID, title: recipe.title, reply: prior ? "改好了。" : "做好了。"};
   }
   async function authenticated(request: IncomingMessage): Promise<boolean> {
     const result = await localRequest(config.upstreamPort, "session", request.headers.host ?? rootHost, request.headers.cookie ?? "");
