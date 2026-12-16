@@ -8,8 +8,12 @@ export type Hardware = { cpu: { name: string; threads: number; cores?: number };
 
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1/${path}`, { ...options, credentials: "same-origin", headers: { ...(options?.body instanceof FormData ? {} : { "Content-Type": "application/json" }), ...options?.headers } });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error?.message || data.error || `Request failed (${response.status})`);
+  // A gateway that is restarting answers with an empty or HTML body: treat it like a dropped connection.
+  const text = await response.text();
+  if (response.ok && !text) return undefined as T;
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Unreachable(); }
+  if (!response.ok) throw new Error(data.error?.message || data.error || "操作失敗，請稍後再試。");
   return data;
 }
 
@@ -19,8 +23,10 @@ export const bytes = (n?: number) => n == null ? "未取得" : `${(n / 1024 ** 3
 export const capabilityLabels: Record<string, string> = { "text-generation": "聊天", "image-text-to-text": "多模態聊天", "text-to-audio": "音訊生成", "text-to-speech": "語音合成", "automatic-speech-recognition": "語音辨識", "audio-to-audio": "音訊轉換", "audio-classification": "音訊分類", chat: "聊天", vision: "看圖", "text-to-image": "文字生圖", "image-to-image": "圖生圖", transcription: "語音轉文字", diarization: "說話者分離", music: "音樂", "sound-effects": "音效" };
 export const phaseLabels: Record<string, string> = { ready: "已啟動", stopped: "已安裝", installing: "安裝中", starting: "啟動中", stopping: "停止中", error: "需要處理", unhealthy: "執行環境異常" };
 export const offlineMessage = "連不上商店，正在重試。";
+/** The store did not answer: no connection, or a body that is not the API's JSON. */
+export class Unreachable extends Error {}
 /** Network failures (fetch throws TypeError) read as one plain sentence, never the browser's English text. */
-export function errorMessage(error: unknown) { return error instanceof TypeError ? "連不上商店，請再試一次。" : error instanceof Error ? error.message : "操作失敗，請稍後再試。"; }
+export function errorMessage(error: unknown) { return error instanceof TypeError || error instanceof Unreachable ? "連不上商店，請再試一次。" : error instanceof Error ? error.message : "操作失敗，請稍後再試。"; }
 
 export function fileDataURL(file: File): Promise<string> {
   if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error("圖片上限為 5 MB。"));
