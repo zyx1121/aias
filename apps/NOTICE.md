@@ -9,6 +9,8 @@ These are reviewed local adaptations of the following Hugging Face Spaces. They 
 
 Changes to the upstream behavior are in the reviewed Python workers. MagicPrompt bounds the prompt and output tokens and uses safetensors. Anime Remove Background retains RGB pixels under the resulting alpha mask and validates image dimensions. Both use CPU on NVIDIA and Intel hosts; neither claims CUDA, Arc, or NPU acceleration. Python and transitive dependencies are frozen in a shared Linux container. Each application has a private volume and a separate container with a read-only root filesystem, no Linux capabilities, no privilege escalation, four CPU cores, and a 4 GiB memory limit. The model and Space revisions are independent.
 
+The store's fonts in every application image are Inter (SIL Open Font License 1.1, `kit-fonts/LICENSE.txt`) and Noto Sans TC from `@fontsource-variable/noto-sans-tc` 5.3.0 (SIL Open Font License 1.1, `kit-fonts/LICENSE-noto-sans-tc`).
+
 Popularity values are Hugging Face likes observed on 2026-10-03, not model download counts. Space source code and models keep their respective licenses. Package licenses are retained in their installed distributions. Full source licenses are in `licenses/`.
 
 ## Batch-validated pipeline adaptations

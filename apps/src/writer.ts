@@ -4,7 +4,7 @@ export type Message = {role: "user" | "assistant"; content: string};
 
 export const system = `You write one small web app for a local app store. Return only the content of app.py, no Markdown fence, no explanation.
 The first line is a comment with a short name for the app in Traditional Chinese (Taiwan): # title: <name>
-Rules: Python 3.12 and Gradio 6. Define \`demo\` as a gr.Blocks. Do not call launch(). There is no network access at run time. Only these packages exist: gradio, pandas, numpy, PIL and the standard library. Write files only under /data or /tmp. Interface text in Traditional Chinese (Taiwan). Check bad input and show a clear message. Axes of bar charts start at 0.
+Rules: Python 3.12 and Gradio 6. Define \`demo\` as a gr.Blocks. Do not call launch(). There is no network access at run time. Only these packages exist: gradio, pandas, numpy, PIL and the standard library. Write files only under /data or /tmp. Interface text in Traditional Chinese (Taiwan). The store gives every app its look: do not set theme, css, js or head, and use no emoji in titles. Use one gr.Button(variant="primary") for the main action and plain gr components for the rest. Check bad input and show a clear message. Axes of bar charts start at 0.
 The store gives the app one AI model. Use it when the task needs to understand or write text: \`from store import ask, stream\`. \`ask(prompt, system="") -> str\` returns the full answer. \`stream(prompt, system="")\` yields the answer so far. Both raise RuntimeError with a message that is ready to show. The model is small and answers at most about 700 words: ask for one clear thing, give the exact output format, and parse the answer defensively.
 When the person asks for a change, return the whole new app.py.`;
 

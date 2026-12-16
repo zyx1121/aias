@@ -49,6 +49,11 @@ if __name__ == "__main__":
         def health():
             return {"ready": True}
         demo = demo.queue(max_size=8, default_concurrency_limit=1)
-        options = module.mount_options(data) if hasattr(module, "mount_options") else {}
+        import kit
+        kit.mount_fonts(app)
+        # The store's look by default. A Space that brings its own theme or css keeps it; every app stays light.
+        own = module.mount_options(data) if hasattr(module, "mount_options") else {}
+        options = {**kit.options(), **{key: value for key, value in own.items() if value is not None}}
+        options["head"] = kit.options()["head"] + (own.get("head") or "")
         app = gr.mount_gradio_app(app, demo, path="/", max_file_size="16mb", blocked_paths=[str(data / "cache"), str(data / "venv"), str(data / "lock.json")], show_error=False, **options)
         uvicorn.run(app, host="0.0.0.0", port=args.port, access_log=False, log_level="warning")
