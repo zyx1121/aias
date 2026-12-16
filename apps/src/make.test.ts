@@ -83,3 +83,37 @@ test("make writes, repairs once, stores and starts an app; a second request chan
     await service.close(); writer.server.close(); upstream.server.close(); rmSync(root, {recursive: true, force: true});
   }
 });
+
+test("make keeps the saved app and reports a start failure instead of failing", {skip: process.platform === "win32", timeout: 30000}, async () => {
+  const root = mkdtempSync(join(tmpdir(), "aias-make-test-"));
+  const writer = await listen(async (request, response) => {
+    await read(request);
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({choices: [{message: {content: "```python\n# title: 測試應用\nimport gradio as gr\n```"}}]}));
+  });
+  const upstream = await listen((request, response) => {
+    response.setHeader("content-type", "application/json");
+    if (request.url === "/api/v1/session") return response.end(JSON.stringify({authenticated: true}));
+    if (request.url === "/api/v1/status") return response.end(JSON.stringify({gpu: {backend: "cuda"}, deployments: []}));
+    response.statusCode = 404; response.end("{}");
+  });
+  const engine: Engine = {
+    memoryBudget: async () => 65536, ensure: async () => {}, prepare: async () => {},
+    start: async (_recipe, secret) => ({port: 1, secret, active: 0}),
+    ready: async () => true, stop: async () => {}, uninstall: async () => {}, check: async () => "",
+  };
+  writeFileSync(join(root, "writer.key"), "writer-key\n");
+  const gateway = await listen(() => {}); gateway.server.close();
+  // Almost no free memory: manager.start refuses after the recipe is saved.
+  const service = await startServer({port: gateway.port, domain: "", upstreamPort: upstream.port, state: join(root, "state"), root, image: "aias-apps:development",
+    writer: {kind: "openai", url: `http://127.0.0.1:${writer.port}/v1/chat/completions`, model: "writer", keyFile: join(root, "writer.key")}}, engine, () => ({total: 65536, free: 100}));
+  try {
+    const response = await fetch(`http://127.0.0.1:${gateway.port}/api/v1/make`, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({prompt: "做一個測試應用"})});
+    assert.equal(response.status, 200);
+    const made = await response.json() as {id: string; startError?: string};
+    assert.match(made.id, /^made-[a-f0-9]{8}$/); assert.match(made.startError ?? "", /記憶體不足/);
+    assert.ok(getRecipe(made.id));
+  } finally {
+    await service.close(); writer.server.close(); upstream.server.close(); rmSync(root, {recursive: true, force: true});
+  }
+});

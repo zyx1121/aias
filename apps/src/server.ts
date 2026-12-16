@@ -99,7 +99,7 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
   const docker = engine ?? new DockerEngine({root: config.root, distro: config.distro, image: config.image, model});
   const manager = new AppManager({state: config.state, engine: docker, modelState, hostMemory});
   let making: Promise<unknown> = Promise.resolve();
-  async function make(prompt: string, id?: string): Promise<{id: string; title: string; reply: string}> {
+  async function make(prompt: string, id?: string): Promise<{id: string; title: string; reply: string; startError?: string}> {
     const writerKey = secret("AIAS_WRITER_KEY", config.writer?.keyFile);
     if (!config.writer || !writerKey) throw new Error("這台電腦還沒設定寫程式的模型。");
     if (!docker.check) throw new Error("應用執行環境不支援做新應用。");
@@ -122,8 +122,10 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
       made: {messages: [...messages, {role: "assistant" as const, content: source}].slice(-12), created: prior?.made?.created ?? Date.now()}};
     if (prior) await manager.stop(appID);
     saveMade(config.state, recipe);
-    await manager.start(appID);
-    return {id: appID, title: recipe.title, reply: prior ? "改好了。" : "做好了。"};
+    const result = {id: appID, title: recipe.title, reply: prior ? "改好了。" : "做好了。"};
+    // The recipe is saved and the writer is paid for: a failed start must not look like a failed make.
+    try { await manager.start(appID); } catch (e) { return {...result, startError: e instanceof Error ? e.message : "應用沒有啟動，請到「我的」再試一次。"}; }
+    return result;
   }
   async function authenticated(request: IncomingMessage): Promise<boolean> {
     const result = await localRequest(config.upstreamPort, "session", request.headers.host ?? rootHost, request.headers.cookie ?? "");
