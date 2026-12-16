@@ -12,7 +12,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { api, post, errorMessage, fileDataURL, capabilityLabels, phaseLabels, type Recipe, type Job, type Status } from "@/lib/api";
 import { workspaceModels, workspaceModes as modes, type WorkspaceMode as Mode, type WorkspaceModel } from "@/lib/model-launch";
 
-/** Use a model directly. The 製作 page picks the mode; opening a model from 我的 sets the model. */
+/** Use a model directly. The Make page picks the mode; opening a model from My sets the model. */
 export function Workspace({ status, recipes, mode, preferredModel, request, onStore, onModels, onRefresh }: { status: Status | null; recipes: Recipe[]; mode: Mode; preferredModel: string; request: number; onStore: () => void; onModels: () => void; onRefresh: () => Promise<void> }) {
   const [selection, setSelection] = useState(() => ({ request, mode, selected: preferredModel }));
   if (selection.request !== request || selection.mode !== mode) setSelection({ request, mode, selected: selection.request !== request ? preferredModel : "" });

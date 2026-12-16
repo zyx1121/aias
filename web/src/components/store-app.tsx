@@ -29,7 +29,7 @@ const views = {
 type View = keyof typeof views;
 type MakeMode = "app" | WorkspaceMode;
 const makeModes: {id: MakeMode; label: string}[] = [{id: "app", label: "應用"}, ...workspaceModes.map(mode => ({id: mode.id, label: mode.label}))];
-/** Page addresses, old ones included: #models and #status were merged into 我的, #workspace into 製作. */
+/** Page addresses, old ones included: #models and #status were merged into My (#mine), #workspace into Make (#make). */
 const addresses: Record<string, View> = {store: "store", mine: "mine", make: "make", models: "mine", status: "mine", workspace: "make"};
 
 export function StoreApp() {

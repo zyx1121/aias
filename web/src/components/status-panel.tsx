@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/copy-button";
 import { api, bytes, errorMessage, type Hardware, type Status } from "@/lib/api";
 
-/** The machine at a glance, above 我的: memory and disk use, connection, the API key and sign-out. */
+/** The machine at a glance, above the My page: memory and disk use, connection, the API key and sign-out. */
 export function StatusStrip({ status, connected, onLogout }: { status: Status | null; connected: boolean | null; onLogout: () => void }) {
   const [hardware, setHardware] = useState<Hardware | null>(null);
   const [error, setError] = useState("");
