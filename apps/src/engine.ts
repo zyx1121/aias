@@ -74,7 +74,23 @@ export class DockerEngine implements Engine {
     return ["--label", `${owner}=${recipe.id}`, "--memory", `${recipe.ram_mib}m`, "--memory-swap", `${recipe.ram_mib}m`, "--cpus", String(Math.min(4, availableParallelism())), "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m", "--mount", `type=volume,src=${name(recipe.id)},dst=/data`];
   }
   private specification(recipe: Recipe) {
+    if (recipe.original) return ["--spec", JSON.stringify({space: recipe.space, revision: recipe.revision, ...recipe.original})];
     return recipe.pipeline ? ["--spec", JSON.stringify({...recipe.pipeline, title: recipe.title, space: recipe.space})] : [];
+  }
+  /** Prepare a Space's own code behind a proxy that reaches only the Hub and the package indexes. */
+  private async prepareOriginal(recipe: Recipe, signal: AbortSignal) {
+    const proxy = name(recipe.id) + "-prepare-door";
+    await this.network(recipe.id); await this.remove(recipe.id, "-prepare-door");
+    try {
+      await this.command(["run", "--detach", "--name", proxy, "--label", `${owner}=${recipe.id}`, "--memory", "128m", "--memory-swap", "128m", "--cpus", "1", "--pids-limit", "64", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--entrypoint", "python", this.options.image, "/app/door.py", "--proxy", "3128"], signal, undefined, 60_000);
+      await this.command(["network", "connect", "--alias", "proxy", name(recipe.id), proxy], signal, undefined, 30000);
+      const via = ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"].flatMap(key => ["--env", `${key}=http://proxy:3128`]);
+      await this.command(["run", "--rm", "--name", name(recipe.id) + "-prepare", ...this.limits(recipe), "--network", name(recipe.id), ...via, "--env", "NO_PROXY=localhost,127.0.0.1", this.options.image, "prepare", "original", "--data", "/data", ...this.specification(recipe)], signal, undefined, 45 * 60_000);
+    } finally {
+      const refused = (await this.command(["logs", proxy], undefined, undefined, 10000).catch(() => "")).split("\n").filter(line => line.startsWith("proxy refused"));
+      if (refused.length) console.error(`Preparation of ${recipe.id} was refused:`, [...new Set(refused)].slice(0, 20).join("; "));
+      await this.remove(recipe.id, "-prepare-door");
+    }
   }
   async prepare(recipe: Recipe, signal: AbortSignal) {
     await this.command(["volume", "create", "--label", `${owner}=${recipe.id}`, name(recipe.id)], signal);
@@ -82,6 +98,7 @@ export class DockerEngine implements Engine {
     if (volumes[0]?.Labels?.[owner] !== recipe.id) throw new Error("資料名稱已被其他服務使用。");
     await this.remove(recipe.id, "-prepare");
     signal.throwIfAborted();
+    if (recipe.worker === "original") { await this.prepareOriginal(recipe, signal); return; }
     if (recipe.worker === "made") {
       await this.command(["run", "--rm", "--interactive", "--network", "none", "--name", name(recipe.id) + "-prepare", ...this.limits(recipe), this.options.image, "prepare", "made", "--data", "/data"], signal, recipe.source ?? "", 120_000);
       return;
@@ -102,7 +119,7 @@ export class DockerEngine implements Engine {
     // The application joins only its own internal network: no route out, no other application on it,
     // and no host address on the bridge (isolated gateway mode, Docker 28 or later).
     await this.network(recipe.id);
-    await this.command(["run", "--detach", "--name", name(recipe.id), ...this.limits(recipe), "--network", name(recipe.id), "--network-alias", "app", "--env", "AIAS_WORKER_SECRET", this.options.image, "serve", recipe.worker, "--data", "/data", "--port", "7860", ...this.specification(recipe)], signal, undefined, 20 * 60_000, {AIAS_WORKER_SECRET: secret});
+    await this.command(["run", "--detach", "--name", name(recipe.id), ...this.limits(recipe), "--network", name(recipe.id), "--network-alias", "app", "--env", "AIAS_WORKER_SECRET", ...(recipe.worker === "original" ? ["--entrypoint", "/data/venv/bin/python", this.options.image, "/app/runtime.py"] : [this.options.image]), "serve", recipe.worker, "--data", "/data", "--port", "7860", ...this.specification(recipe)], signal, undefined, 20 * 60_000, {AIAS_WORKER_SECRET: secret});
     // The door is the only container that reaches both the store and the application.
     const model = recipe.worker === "made" ? this.options.model : undefined;
     const environment: Record<string, string> = model ? {AIAS_MODEL_URL: model.url, AIAS_MODEL_NAME: model.name, AIAS_MODEL_KEY: await model.key(), AIAS_MODEL_EXTRA: JSON.stringify(model.extra ?? {})} : {};
@@ -145,11 +162,16 @@ export class DockerEngine implements Engine {
     });
   }
   async stop(id: string) {
-    await this.remove(id, "-prepare"); await this.remove(id, "-door"); await this.remove(id);
+    await this.remove(id, "-prepare"); await this.remove(id, "-prepare-door"); await this.remove(id, "-door"); await this.remove(id);
     const found = await this.command(["network", "ls", "--filter", `name=^${name(id)}$`, "--format", "{{.Name}}"], undefined, undefined, 10000);
     if (!found) return;
     const networks = JSON.parse(await this.command(["network", "inspect", name(id)], undefined, undefined, 10000));
     if (networks[0]?.Labels?.[owner] === id) await this.command(["network", "rm", name(id)], undefined, undefined, 30000);
+  }
+  /** The packages and model revisions an original Space installed, read from its volume without running it. */
+  async lock(id: string) {
+    const text = await this.command(["run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "128m", "--entrypoint", "cat", "--volume", `${name(id)}:/data:ro`, this.options.image, "/data/lock.json"], undefined, undefined, 30000);
+    return JSON.parse(text) as unknown;
   }
   async uninstall(id: string) {
     await this.stop(id);

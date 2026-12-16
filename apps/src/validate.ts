@@ -3,9 +3,41 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { DockerEngine } from "./engine.js";
-import type { Recipe } from "./catalog.js";
+import { originalFingerprint, type Recipe } from "./catalog.js";
+import { exercise } from "./probe.js";
+import { validLock } from "./original-spec.js";
 import type { Candidate } from "./scan.js";
-const fingerprint = (recipe: Candidate) => createHash("sha256").update(JSON.stringify(recipe.pipeline)).digest("hex");
+const fingerprint = (recipe: Extract<Candidate, {worker: "pipeline"}>) => createHash("sha256").update(JSON.stringify(recipe.pipeline)).digest("hex");
+
+/**
+ * A Space's own code is validated on its own, never shared with another Space.
+ * Round 1 installs from its requirements and records a lock. Round 2 reinstalls from that lock alone,
+ * the way a store user will, and restarts. Each round serves with no network and finishes one real inference.
+ */
+async function validateOriginal(engine: DockerEngine, candidate: Candidate, signal: AbortSignal) {
+  const key = originalFingerprint(candidate);
+  let recipe: Recipe = {...candidate, id: "scan-" + key.slice(0, 16)};
+  const rounds: unknown[] = [];
+  try {
+    for (let round = 1; round <= 2; round++) {
+      await engine.prepare(recipe, signal);
+      if (round === 1) {
+        const lock = await engine.lock(recipe.id);
+        if (!validLock(lock)) throw new Error("lock is missing or invalid");
+        recipe = {...recipe, original: {...recipe.original!, lock}};
+      }
+      const runtime = await engine.start(recipe, randomBytes(32).toString("hex"), signal);
+      const deadline = Date.now() + 300_000;
+      while (!await engine.ready(recipe.id, runtime)) { if (Date.now() > deadline) throw new Error("startup timed out"); await new Promise(resolve => setTimeout(resolve, 1000)); }
+      const base = `http://127.0.0.1:${runtime.port}`;
+      if ((await fetch(base + "/")).status !== 401) throw new Error("worker authentication failed");
+      rounds.push(await exercise(base, {"x-aias-worker": runtime.secret}));
+      await engine.stop(recipe.id);
+      if (round === 1) await engine.uninstall(recipe.id);
+    }
+  } finally { await engine.uninstall(recipe.id).catch(() => undefined); }
+  return {recipe: {...candidate, original: recipe.original, validation: {runtime: "cpu-original-v1", rounds: 2, checked_at: new Date().toISOString(), fingerprint: key}}, rounds};
+}
 export async function validate(input: string, output: string, image: string) {
   const candidates = JSON.parse(readFileSync(input, "utf8")) as Candidate[];
   const engine = new DockerEngine({root: ".", image, distro: process.env.AIAS_TEST_DISTRO});
@@ -15,6 +47,16 @@ export async function validate(input: string, output: string, image: string) {
   const signal = AbortSignal.timeout(4 * 60 * 60_000);
   await engine.ensure(signal);
   for (const candidate of candidates) {
+    if (candidate.worker === "original") {
+      console.log(JSON.stringify({space: candidate.space, phase: "original"}));
+      try {
+        const {recipe, rounds} = await validateOriginal(engine, candidate, signal);
+        passed.push(recipe); results.push({space: candidate.space, status: "inference-passed", rounds});
+      } catch (error) {
+        results.push({space: candidate.space, status: "failed", error: error instanceof Error ? error.message : String(error)});
+      }
+      console.log(JSON.stringify(results.at(-1))); save(); continue;
+    }
     const key = fingerprint(candidate);
     if (verified.has(key)) { passed.push({...candidate, validation: verified.get(key)!}); results.push({space: candidate.space, status: "shared-runtime-passed", fingerprint: key}); save(); continue; }
     const recipe: Recipe = {...candidate, id: "scan-" + key.slice(0, 16)};

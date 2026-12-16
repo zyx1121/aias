@@ -1,13 +1,17 @@
-/** Operator batch discovery. Inspection never executes a Space's code or dependencies. */
+/** Operator batch discovery. Inspection never executes a Space's code or dependencies; validation does, for originals. */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { safeRequirement, validAppFile, validSdkVersion, type OriginalSpec } from "./original-spec.js";
 import { pipelineTasks, taskDescriptions, validRepo, validRevision, type PipelineSpec, type PipelineTask } from "./pipeline-spec.js";
 
-type Space = {id: string; sha: string; likes?: number; sdk?: string; private?: boolean; cardData?: {title?: string; license?: string; app_file?: string; suggested_hardware?: string}; siblings?: {rfilename: string}[]};
-export type Candidate = {id: string; title: string; description: string; space: string; revision: string; likes: number; license: string; ram_mib: number; disk_mib: number; worker: "pipeline"; runtime: "CPU"; pipeline: PipelineSpec; inspection: {source_sha256: string; scanner: string}};
+type Space = {id: string; sha: string; tags?: string[]; likes?: number; sdk?: string; private?: boolean; cardData?: {title?: string; license?: string; app_file?: string; suggested_hardware?: string; sdk_version?: string; short_description?: string}; siblings?: {rfilename: string}[]};
+type Common = {id: string; title: string; description: string; space: string; revision: string; likes: number; license: string; ram_mib: number; disk_mib: number; runtime: "CPU"; inspection: {source_sha256: string; scanner: string}};
+export type Candidate = Common & ({worker: "pipeline"; pipeline: PipelineSpec} | {worker: "original"; original: OriginalSpec});
+// Licenses that allow running a Space's code for others. "other" and unknown licenses are left out.
+const openLicenses = new Set(["mit", "apache-2.0", "bsd-2-clause", "bsd-3-clause", "cc-by-4.0", "cc-by-sa-4.0", "cc0-1.0", "unlicense", "mpl-2.0", "gpl-3.0", "lgpl-3.0", "agpl-3.0", "openrail"]);
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 const families: Record<PipelineTask, string[]> = {
   "text-classification": ["bert", "distilbert", "roberta", "xlm-roberta", "albert", "electra"],
@@ -18,6 +22,7 @@ const families: Record<PipelineTask, string[]> = {
   "summarization": ["bart", "t5", "mt5", "pegasus"], "translation": ["t5", "mt5", "marian", "m2m_100"], "text2text-generation": ["t5", "mt5", "bart"],
 };
 class Rejected extends Error {}
+class Accepted extends Error {}
 export async function scan(output: string, limit = 1000, searches = ["sentiment", "classification", "summarization", "translation", "question-answering", "fill-mask", "image-caption"]) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 5000) throw new Error("limit must be between 1 and 5000");
   mkdirSync(join(output, "http"), {recursive: true});
@@ -71,21 +76,39 @@ export async function scan(output: string, limit = 1000, searches = ["sentiment"
     })());
     return modelCache.get(key)!;
   }
-  async function inspect(sources: Record<string,string>): Promise<{reason?: string; pipeline?: {task: PipelineTask; model: string}}> {
+  async function inspect(sources: Record<string,string>, mode = "pipeline"): Promise<{reason?: string; original?: boolean; pipeline?: {task: PipelineTask; model: string}}> {
     const script = fileURLToPath(new URL("../tools/analyze.py", import.meta.url));
     return new Promise((resolve, reject) => {
-      const child = spawn(process.env.PYTHON ?? "python3", [script], {stdio: ["pipe", "pipe", "pipe"]});
+      const child = spawn(process.env.PYTHON ?? "python3", ["-I", script, mode], {stdio: ["pipe", "pipe", "pipe"]});
       let result = ""; child.stdout.on("data", data => result += data); child.stderr.resume();
       const timer = setTimeout(() => child.kill(), 10000);
       child.on("error", reject); child.on("close", code => {clearTimeout(timer); try { if (code !== 0) throw new Error("Inspector failed"); resolve(JSON.parse(result)); } catch (error) {reject(error);} });
       child.stdin.end(JSON.stringify(sources));
     });
   }
+  /** A Space that no shared UI covers may still run as itself: CPU, no key, plain requirements, an open license. */
+  async function original(row: Space, files: string[], sources: Record<string,string>, pipelineReason: string) {
+    const card = row.cardData ?? {};
+    const app = card.app_file ?? "app.py";
+    if (!validSdkVersion(card.sdk_version)) throw new Rejected(pipelineReason + "+gradio_version");
+    if (!validAppFile(app) || !files.includes(app)) throw new Rejected(pipelineReason + "+app_file");
+    if (!openLicenses.has(String(card.license ?? "").toLowerCase())) throw new Rejected(pipelineReason + "+license");
+    for (const [file, text] of Object.entries(sources)) if (file.endsWith("requirements.txt") && !text.split("\n").every(safeRequirement)) throw new Rejected(pipelineReason + "+requirements");
+    const verdict = await inspect(sources, "original");
+    if (!verdict.original) throw new Rejected(pipelineReason + "+" + (verdict.reason ?? "source_unrecognized"));
+    const live = await get(`api/spaces/${row.id}`) as {runtime?: {stage?: string; hardware?: {current?: string}}};
+    if (live.runtime?.stage !== "RUNNING" || !["cpu-basic", "cpu-upgrade"].includes(live.runtime?.hardware?.current ?? "")) throw new Rejected(pipelineReason + "+not_running_on_cpu");
+    const id = row.id.split("/")[1]!.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 35).replace(/-$/, "") + "-" + sha(row.id).slice(0, 8);
+    candidates.push({id, title: String(card.title || row.id.split("/")[1]).slice(0, 100), description: String(card.short_description ?? "").slice(0, 200), space: row.id, revision: row.sha, likes: row.likes ?? 0, license: String(card.license), ram_mib: 4096, disk_mib: 8192, worker: "original", runtime: "CPU", original: {app_file: app, sdk_version: card.sdk_version!}, inspection: {source_sha256: sha(JSON.stringify(sources)), scanner: "original-ast-v1"}});
+    results.push({space: row.id, revision: row.sha, status: "candidate"});
+  }
   const candidates: Candidate[] = []; const results: {space: string; revision: string; status: string; reason?: string}[] = [];
   async function check(row: Space) {
     try {
       if (!validRepo(row.id) || !validRevision(row.sha) || row.private) throw new Rejected("private_or_invalid");
       if (row.sdk !== "gradio") throw new Rejected("unsupported_sdk");
+      // A store shown at events lists no adult content.
+      if (/nsfw|porn|nud(e|ity)|hentai|erotic|18\+|\bsex/i.test([row.id, row.cardData?.title, row.cardData?.short_description, ...(row.tags ?? [])].join(" "))) throw new Rejected("adult_content");
       const files = row.siblings?.map(item => item.rfilename) ?? [];
       if (files.some(file => /(^|\/)(Dockerfile|packages.txt|pre-requirements.txt|setup.py|pyproject.toml)$/.test(file))) throw new Rejected("custom_environment");
       const python = files.filter(file => file.endsWith(".py"));
@@ -96,7 +119,7 @@ export async function scan(output: string, limit = 1000, searches = ["sentiment"
         sources[file] = await get(`spaces/${row.id}/resolve/${row.sha}/${file.split("/").map(encodeURIComponent).join("/")}`, false, true);
       }
       const evidence = await inspect(sources);
-      if (!evidence.pipeline) throw new Rejected(evidence.reason ?? "source_unrecognized");
+      if (!evidence.pipeline) { await original(row, files, sources, evidence.reason ?? "source_unrecognized"); throw new Accepted(); }
       const {task, model: repo} = evidence.pipeline;
       if (!pipelineTasks.includes(task) || !validRepo(repo)) throw new Rejected("invalid_pipeline");
       const resolved = await model(task, repo);
@@ -104,7 +127,7 @@ export async function scan(output: string, limit = 1000, searches = ["sentiment"
       candidates.push({id, title: String(row.cardData?.title || row.id.split("/")[1]).slice(0, 100), description: taskDescriptions[task], space: row.id, revision: row.sha, likes: row.likes ?? 0, license: row.cardData?.license || resolved.license, ram_mib: 4096, disk_mib: Math.ceil(resolved.size / 1024 ** 2) + 3072, worker: "pipeline", runtime: "CPU", pipeline: resolved.pipeline, inspection: {source_sha256: sha(JSON.stringify(sources)), scanner: "pipeline-ast-v1"}});
       results.push({space: row.id, revision: row.sha, status: "candidate"});
     } catch (error) {
-      results.push({space: row.id, revision: row.sha, status: error instanceof Rejected ? "excluded" : "retry", reason: error instanceof Error ? error.message : "unknown"});
+      if (!(error instanceof Accepted)) results.push({space: row.id, revision: row.sha, status: error instanceof Rejected ? "excluded" : "retry", reason: error instanceof Error ? error.message : "unknown"});
     }
     save("results.json", results); save("candidates.json", candidates.sort((a,b) => b.likes - a.likes));
     if (results.length % 25 === 0) console.log(JSON.stringify({checked: results.length, candidates: candidates.length}));

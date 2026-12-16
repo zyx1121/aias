@@ -1,4 +1,9 @@
-"""Read-only AST inspection. Space source is data and is never imported or executed."""
+"""Read-only AST inspection. The scanner never imports or executes Space source.
+
+analyze() finds a single Transformers pipeline to rebuild in the shared UI.
+qualify() decides whether a Space's own code may be tried in a container with no
+secrets and, while serving, no network. Validation then runs that code.
+"""
 import ast
 import json
 import re
@@ -105,6 +110,47 @@ def analyze(sources):
     return {"pipeline": next(iter(unique.values()))}
 
 
+REMOTE = {"spaces", "openai", "anthropic", "replicate", "gradio_client", "google", "groq", "cohere", "mistralai", "together", "fal_client", "boto3", "elevenlabs", "requests", "httpx", "urllib", "urllib3", "aiohttp", "websocket", "websockets", "socket"}
+
+
+def qualify(sources):
+    """Reasons a Space's own code cannot run here: it needs a key, a remote service, a GPU queue or a shell."""
+    python = {name: text for name, text in sources.items() if name.endswith(".py")}
+    if not python or len(python) > 5:
+        return {"reason": "custom_environment"}
+    for name, text in python.items():
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, RecursionError):
+            return {"reason": "source_unrecognized"}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                modules = [node.module or ""] if isinstance(node, ast.ImportFrom) else [a.name for a in node.names]
+                if isinstance(node, ast.ImportFrom) and node.level:
+                    continue
+                if any(module.split(".")[0] in REMOTE for module in modules):
+                    return {"reason": "remote_service"}
+                if any(module.split(".")[0] in {"subprocess", "ctypes", "multiprocessing"} for module in modules):
+                    return {"reason": "remote_or_system_service"}
+            if isinstance(node, ast.Attribute) and node.attr in {"environ", "getenv", "putenv"}:
+                return {"reason": "environment_variables"}
+            if isinstance(node, ast.Call):
+                target = node.func
+                fn = target.id if isinstance(target, ast.Name) else target.attr if isinstance(target, ast.Attribute) else ""
+                if isinstance(target, ast.Name) and fn in {"eval", "exec", "__import__", "compile"}:
+                    return {"reason": "dynamic_or_system_call"}
+                if isinstance(target, ast.Attribute) and getattr(target.value, "id", "") == "os" and (fn in {"system", "popen", "fork"} or fn.startswith(("spawn", "exec"))):
+                    return {"reason": "dynamic_or_system_call"}
+                if fn in {"load", "load_chat", "InferenceClient", "InferenceApi"} and isinstance(target, ast.Attribute) and getattr(target.value, "id", "") in {"gr", "gradio", "huggingface_hub"}:
+                    return {"reason": "remote_service"}
+                if fn == "InferenceClient":
+                    return {"reason": "remote_service"}
+                if any(keyword.arg in {"token", "use_auth_token", "api_key"} for keyword in node.keywords):
+                    return {"reason": "credentials"}
+    return {"original": True}
+
+
 if __name__ == "__main__":
     data = json.load(sys.stdin)
-    print(json.dumps(analyze(data)))
+    mode = sys.argv[1] if len(sys.argv) > 1 else "pipeline"
+    print(json.dumps(qualify(data) if mode == "original" else analyze(data)))
