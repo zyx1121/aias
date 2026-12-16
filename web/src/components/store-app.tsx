@@ -47,6 +47,7 @@ export function StoreApp() {
   const [workspaceRequest, setWorkspaceRequest] = useState(0);
   const [updatedAt, setUpdatedAt] = useState(0);
   const [applications, setApplications] = useState<Application[] | null>(null);
+  const [startedApps, setStartedApps] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState<{id?: string; at: number}>({at: 0});
   const refreshing = useRef(false);
   const catalogCache = useRef<{at: number; recipes: Recipe[]}>({at: 0, recipes: []});
@@ -135,6 +136,7 @@ export function StoreApp() {
   }
 
   async function startApplication(app: Application) {
+    setStartedApps(ids => new Set(ids).add(app.id));
     const popup = window.open(applicationPage(app.id), "_blank");
     if (popup) popup.opener = null;
     await action(async () => {
@@ -177,7 +179,7 @@ export function StoreApp() {
       <label className="block space-y-2"><span className="text-sm">密碼</span><Input name="password" autoComplete="current-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
       <Button type="submit" disabled={busy || !username || !password} className="w-full">{busy ? "登入中" : "登入"}</Button>
     </form> : <>
-      {view !== "make" && <ApplicationProgress apps={applications ?? []} now={updatedAt} />}
+      {view !== "make" && <ApplicationProgress apps={applications ?? []} started={startedApps} onDismiss={id => setStartedApps(ids => { const next = new Set(ids); next.delete(id); return next; })} />}
       <JobBanner status={status} recipes={recipes} now={updatedAt} onUse={openWorkspace} onModels={() => setView("models")} onCancel={id => void action(() => api(`jobs/${id}`, { method: "DELETE" }))} />
       <div hidden={view !== "make"}><MakeApp key={editing.at} editing={editing} onChanged={() => void refresh()} /></div>
       <div hidden={view !== "store"}><CatalogBrowser applications={applications} onStartApp={app => void startApplication(app)} onStopApp={id => void action(() => post(`apps/${id}/stop`))} onUninstallApp={uninstallApplication} onEditApp={editApplication} recipes={recipes} status={status} busy={busy} active={view === "store"} onPreview={recipe => void preview(recipe)} onUse={openWorkspace} /></div>
