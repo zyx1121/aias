@@ -78,7 +78,7 @@ export function MakeApp({ editing, onChanged, apps, actions }: { editing: {id?: 
   if (!turns.length) return <div className="w-full max-w-2xl space-y-10">
     <form onSubmit={send} className="space-y-4">
       {input("想做什麼應用？", 4, `例如：${ideas[0].prompt}`)}
-      <div className="flex flex-wrap gap-2">{ideas.map(idea => <Button key={idea.label} type="button" size="sm" variant="outline" disabled={making} onClick={() => setDraft(idea.prompt)}>{idea.label}</Button>)}</div>
+      <div className="flex flex-wrap gap-2">{ideas.map(idea => <Button key={idea.label} type="button" size="sm" variant="outline" className="pointer-coarse:min-h-10" disabled={making} onClick={() => setDraft(idea.prompt)}>{idea.label}</Button>)}</div>
       {alert}
       <Button type="submit" className="w-full sm:ml-auto sm:flex sm:w-auto" disabled={making || !draft.trim()}>{making ? <><LoaderCircle className="motion-safe:animate-spin" />製作中…</> : "開始做"}</Button>
       <p className="text-xs text-muted-foreground">按開始做，大約 20 秒就能用。</p>
