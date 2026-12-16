@@ -80,10 +80,25 @@ export class DockerEngine implements Engine {
     signal.throwIfAborted();
     await this.command(["run", "--rm", "--name", name(recipe.id) + "-prepare", ...this.limits(recipe), this.options.image, "prepare", recipe.worker, "--data", "/data", ...this.specification(recipe)], signal);
   }
+  private async network(id: string) {
+    const found = await this.command(["network", "ls", "--filter", `name=^${name(id)}$`, "--format", "{{.Name}}"], undefined, undefined, 10000);
+    if (found) {
+      const networks = JSON.parse(await this.command(["network", "inspect", name(id)], undefined, undefined, 10000));
+      if (networks[0]?.Labels?.[owner] !== id || networks[0]?.Internal !== true || networks[0]?.Options?.["com.docker.network.bridge.gateway_mode_ipv4"] !== "isolated") throw new Error("網路名稱已被其他服務使用。");
+      return;
+    }
+    await this.command(["network", "create", "--internal", "--opt", "com.docker.network.bridge.gateway_mode_ipv4=isolated", "--opt", "com.docker.network.bridge.gateway_mode_ipv6=isolated", "--label", `${owner}=${id}`, name(id)], undefined, undefined, 30000);
+  }
   async start(recipe: Recipe, secret: string, signal: AbortSignal): Promise<Runtime> {
-    await this.remove(recipe.id); signal.throwIfAborted();
-    await this.command(["run", "--detach", "--name", name(recipe.id), ...this.limits(recipe), "--publish", "127.0.0.1::7860", "--env", "AIAS_WORKER_SECRET", this.options.image, "serve", recipe.worker, "--data", "/data", "--port", "7860", ...this.specification(recipe)], signal, undefined, 20 * 60_000, {AIAS_WORKER_SECRET: secret});
-    const info = await this.inspect(name(recipe.id));
+    await this.remove(recipe.id, "-door"); await this.remove(recipe.id); signal.throwIfAborted();
+    // The application joins only its own internal network: no route out, no other application on it,
+    // and no host address on the bridge (isolated gateway mode, Docker 28 or later).
+    await this.network(recipe.id);
+    await this.command(["run", "--detach", "--name", name(recipe.id), ...this.limits(recipe), "--network", name(recipe.id), "--network-alias", "app", "--env", "AIAS_WORKER_SECRET", this.options.image, "serve", recipe.worker, "--data", "/data", "--port", "7860", ...this.specification(recipe)], signal, undefined, 20 * 60_000, {AIAS_WORKER_SECRET: secret});
+    // The door is the only container that reaches both the store and the application.
+    await this.command(["run", "--detach", "--name", name(recipe.id) + "-door", "--label", `${owner}=${recipe.id}`, "--memory", "64m", "--memory-swap", "64m", "--cpus", "0.5", "--pids-limit", "32", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--publish", "127.0.0.1::7860", "--entrypoint", "python", this.options.image, "/app/door.py", "--listen", "7860", "--target", "app:7860"], signal, undefined, 60_000);
+    await this.command(["network", "connect", name(recipe.id), name(recipe.id) + "-door"], signal, undefined, 30000);
+    const info = await this.inspect(name(recipe.id) + "-door");
     const port = Number(info?.NetworkSettings?.Ports?.["7860/tcp"]?.[0]?.HostPort);
     if (!Number.isInteger(port) || port < 1024) throw new Error("無法取得應用連線埠。");
     return {port, secret, active: 0};
@@ -101,7 +116,13 @@ export class DockerEngine implements Engine {
       return false;
     }
   }
-  async stop(id: string) { await this.remove(id, "-prepare"); await this.remove(id); }
+  async stop(id: string) {
+    await this.remove(id, "-prepare"); await this.remove(id, "-door"); await this.remove(id);
+    const found = await this.command(["network", "ls", "--filter", `name=^${name(id)}$`, "--format", "{{.Name}}"], undefined, undefined, 10000);
+    if (!found) return;
+    const networks = JSON.parse(await this.command(["network", "inspect", name(id)], undefined, undefined, 10000));
+    if (networks[0]?.Labels?.[owner] === id) await this.command(["network", "rm", name(id)], undefined, undefined, 30000);
+  }
   async uninstall(id: string) {
     await this.stop(id);
     const found = await this.command(["volume", "ls", "--filter", `name=^${name(id)}$`, "--format", "{{.Name}}"], undefined, undefined, 10000);
