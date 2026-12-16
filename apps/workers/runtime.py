@@ -53,7 +53,21 @@ if __name__ == "__main__":
         kit.mount_fonts(app)
         # The store's look by default. A Space that brings its own theme or css keeps it; every app stays light.
         own = module.mount_options(data) if hasattr(module, "mount_options") else {}
-        options = {**kit.options(), **{key: value for key, value in own.items() if value is not None}}
-        options["head"] = kit.options()["head"] + (own.get("head") or "")
+        look = kit.options()
+        options = {**look, **{key: value for key, value in own.items() if value is not None}}
+        options["head"] = look["head"] + (own.get("head") or "")
+        # Gradio 5 takes theme, css, head and footer_links on Blocks, not at mount time.
+        import inspect
+        accepted = set(inspect.signature(gr.mount_gradio_app).parameters)
+        for key in [key for key in options if key not in accepted]:
+            value = options.pop(key)
+            if key == "theme" and type(demo.theme) is gr.themes.Default and "theme" not in own:
+                demo.theme = value
+                demo.theme_css = value._get_theme_css()
+                demo.stylesheets = value._stylesheets
+            elif key == "css":
+                demo.css = (demo.css or "") + "\n" + value
+            elif key == "head":
+                demo.head = (demo.head or "") + value
         app = gr.mount_gradio_app(app, demo, path="/", max_file_size="16mb", blocked_paths=[str(data / "cache"), str(data / "venv"), str(data / "lock.json")], show_error=False, **options)
         uvicorn.run(app, host="0.0.0.0", port=args.port, access_log=False, log_level="warning")
