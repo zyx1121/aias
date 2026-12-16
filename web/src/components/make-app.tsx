@@ -9,7 +9,7 @@ import { api, errorMessage, post } from "@/lib/api";
 import { launchAllowed, type Application } from "@/lib/applications";
 
 type Turn = {role: "user" | "assistant"; text: string};
-type Made = {id: string; title: string; reply: string};
+type Made = {id: string; title: string; reply: string; startError?: string};
 type CardActions = Omit<React.ComponentProps<typeof ApplicationCard>, "app" | "installedView">;
 
 /** Ideas that work with a text chat model as the back end. */
@@ -67,6 +67,7 @@ export function MakeApp({ editing, onChanged, apps, actions }: { editing: {id?: 
     try {
       const made = await post<Made>("make", id ? {prompt, id} : {prompt});
       setID(made.id); setTitle(made.title); setTurns(rows => [...rows, {role: "assistant", text: made.reply}]); onChanged();
+      if (made.startError) { setError(made.startError); return; }
       await open(made.id);
     } catch (e) { setError(errorMessage(e)); setTurns(rows => rows.slice(0, -1)); setDraft(prompt); }
     finally { setMaking(false); }
