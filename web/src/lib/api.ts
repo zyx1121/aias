@@ -18,7 +18,9 @@ export const mib = (n: number) => `${(n / 1024).toFixed(1)} GiB`;
 export const bytes = (n?: number) => n == null ? "未取得" : `${(n / 1024 ** 3).toFixed(1)} GiB`;
 export const capabilityLabels: Record<string, string> = { "text-generation": "聊天", "image-text-to-text": "多模態聊天", "text-to-audio": "音訊生成", "text-to-speech": "語音合成", "automatic-speech-recognition": "語音辨識", "audio-to-audio": "音訊轉換", "audio-classification": "音訊分類", chat: "聊天", vision: "看圖", "text-to-image": "文字生圖", "image-to-image": "圖生圖", transcription: "語音轉文字", diarization: "說話者分離", music: "音樂", "sound-effects": "音效" };
 export const phaseLabels: Record<string, string> = { ready: "已啟動", stopped: "已安裝", installing: "安裝中", starting: "啟動中", stopping: "停止中", error: "需要處理", unhealthy: "執行環境異常" };
-export function errorMessage(error: unknown) { return error instanceof Error ? error.message : "操作失敗，請稍後再試。"; }
+export const offlineMessage = "連不上商店，正在重試。";
+/** Network failures (fetch throws TypeError) read as one plain sentence, never the browser's English text. */
+export function errorMessage(error: unknown) { return error instanceof TypeError ? offlineMessage : error instanceof Error ? error.message : "操作失敗，請稍後再試。"; }
 
 export function fileDataURL(file: File): Promise<string> {
   if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error("圖片上限為 5 MB。"));
