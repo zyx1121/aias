@@ -20,8 +20,8 @@ Gateway configuration:
 
 | Field | Meaning |
 | --- | --- |
-| `writer` | `{kind: "anthropic" \| "openai", url, model}`. The key is the `AIAS_WRITER_KEY` environment variable of the gateway service. Without it the Make page reports that no writer is set up. |
-| `model` | `{name}` uses the store's own model through the control plane on `aias_default`. `{name, url, extra}` sends to another OpenAI-compatible endpoint, with its key in `AIAS_MODEL_KEY`. |
+| `writer` | `{kind: "anthropic" \| "openai", url, model}`. The key is the `AIAS_WRITER_KEY` environment variable, or the file at `keyFile`, readable only by the service account. Without it the Make page reports that no writer is set up. |
+| `model` | `{name}` uses the store's own model through the control plane on `aias_default`. `{name, url, extra}` sends to another OpenAI-compatible endpoint, with its key in `AIAS_MODEL_KEY` or the file at `keyFile`. |
 
 The writer runs only while an app is made or changed. Nothing an app's user types is sent to it.
 

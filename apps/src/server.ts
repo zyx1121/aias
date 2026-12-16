@@ -9,9 +9,15 @@ import { getRecipe, loadMade, madeID, removeMade, saveMade, type Recipe } from "
 import { title, write, type Message, type Writer } from "./writer.js";
 import { AppSessions, cookieValue, routeHost, sameOrigin } from "./security.js";
 
-/** writer: the model that writes made apps; its key is AIAS_WRITER_KEY. model: the chat model made apps call; with no url it is the store's own model. */
+/**
+ * writer: the model that writes made apps; its key is AIAS_WRITER_KEY or the file at writer.keyFile.
+ * model: the chat model made apps call; with no url it is the store's own model. Its key is AIAS_MODEL_KEY,
+ * the file at model.keyFile, or the store's inference key.
+ */
 export type Config = {port: number; domain: string; upstreamPort: number; state: string; root: string; distro?: string; image: string;
-  writer?: Omit<Writer, "key">; model?: {name: string; url?: string; network?: string; extra?: Record<string, unknown>}};
+  writer?: Omit<Writer, "key"> & {keyFile?: string}; model?: {name: string; url?: string; network?: string; extra?: Record<string, unknown>; keyFile?: string}};
+/** A key from the environment, else from a file only the service account can read. Read at use, so a rotated file needs no restart. */
+const secret = (variable: string, file?: string) => process.env[variable] || (file && existsSync(file) ? readFileSync(file, "utf8").trim() : "") || undefined;
 const hop = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"]);
 function headers(input: IncomingMessage["headers"], app = false): OutgoingHttpHeaders {
   return Object.fromEntries(Object.entries(input).filter(([key]) => !hop.has(key) && !["x-aias-worker", "x-forwarded-host", "x-forwarded-for", "forwarded"].includes(key) && !(app && ["cookie", "authorization", "set-cookie", "access-control-allow-origin", "access-control-allow-credentials"].includes(key))));
@@ -81,7 +87,8 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
     return await response.json() as ModelState;
   }
   async function inferenceKey(): Promise<string> {
-    if (process.env.AIAS_MODEL_KEY) return process.env.AIAS_MODEL_KEY;
+    const configured = secret("AIAS_MODEL_KEY", config.model?.keyFile);
+    if (configured) return configured;
     await modelState();
     const response = await control("api-key");
     if (!response.ok) throw new Error("無法取得模型金鑰。");
@@ -93,11 +100,13 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
   const manager = new AppManager({state: config.state, engine: docker, modelState, hostMemory});
   let making: Promise<unknown> = Promise.resolve();
   async function make(prompt: string, id?: string): Promise<{id: string; title: string; reply: string}> {
-    if (!config.writer || !process.env.AIAS_WRITER_KEY) throw new Error("這台電腦還沒設定寫程式的模型。");
+    const writerKey = secret("AIAS_WRITER_KEY", config.writer?.keyFile);
+    if (!config.writer || !writerKey) throw new Error("這台電腦還沒設定寫程式的模型。");
     if (!docker.check) throw new Error("應用執行環境不支援做新應用。");
     const prior = id ? getRecipe(id) : undefined;
     if (id && (!madeID.test(id) || prior?.worker !== "made")) throw new Error("只能修改在商店裡做的應用。");
-    const writer: Writer = {...config.writer, key: process.env.AIAS_WRITER_KEY};
+    const {keyFile: _, ...writerSettings} = config.writer;
+    const writer: Writer = {...writerSettings, key: writerKey};
     const history: Message[] = prior?.made?.messages ?? [];
     const messages: Message[] = [...history, {role: "user", content: prompt}];
     let source = await write(writer, messages);
