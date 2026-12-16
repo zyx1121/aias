@@ -25,6 +25,10 @@ Gateway configuration:
 
 The writer runs only while an app is made or changed. Nothing an app's user types is sent to it.
 
+### The store's look
+
+Every application is mounted with the store's look from `workers/kit.py`: the same colours, corners, type sizes and fonts as the web store (ui.zyx.tw tokens), light only, with Gradio's footer removed. The dark values repeat the light ones, so a dark system setting changes nothing. Inter and Noto Sans TC are baked into the image and served by each app under `/aias-kit`, because apps have no network. Made apps never set a theme; the writer is told so. An original Space that brings its own theme or css keeps it and only stays light.
+
 ## Routing and authentication
 
 The gateway listens on Windows `127.0.0.1:11402`, forwarding model traffic to the existing Go service on port 11400 with its original Host header. Public portproxy forwards 11401 to 11402. Applications use `app-<id>.<node-domain>` and have no public worker ports; the gateway reaches each one through its door. Local launches receive a separate loopback gateway port.

@@ -1,9 +1,18 @@
+# The store's fonts, served by each app under /aias-kit (apps have no network at run time).
+FROM node:22-bookworm-slim AS fonts
+WORKDIR /f
+RUN npm pack --silent @fontsource-variable/noto-sans-tc@5.3.0 \
+ && node -e "const c=require('crypto'),f=require('fs');const h='sha512-'+c.createHash('sha512').update(f.readFileSync('fontsource-variable-noto-sans-tc-5.3.0.tgz')).digest('base64');if(h!=='sha512-sniyvTx+yRXlce9bjBV0i3kBG3/YFJiz6SZA9plNJLCR4TbY8il+G759gAXWHZu01eAclbJEN2YR+qbQjZTjkg==')process.exit(1)" \
+ && tar xzf fontsource-variable-noto-sans-tc-5.3.0.tgz && mkdir out && cp package/index.css out/noto-sans-tc.css && cp -r package/files out/files && cp package/LICENSE out/LICENSE-noto-sans-tc
+COPY web/src/fonts/InterVariable.woff2 web/src/fonts/LICENSE.txt /f/out/
+
 FROM python:3.12.13-slim-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY apps/requirements/runtime-linux.txt /app/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /app/requirements.txt
 COPY apps/workers/ /app/
+COPY --from=fonts /f/out/ /app/kit-fonts/
 COPY apps/NOTICE.md /app/NOTICE.md
 COPY apps/licenses/ /app/licenses/
 RUN mkdir /data && chown 1000:1000 /data
