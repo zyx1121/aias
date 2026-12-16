@@ -10,6 +10,21 @@ Applications run in CPU containers on Windows WSL 2. NVIDIA reuses the existing 
 
 The Windows host and Docker VM memory budgets are both checked. Application reservations and pending model starts share the host RAM budget. Each app has a four-core CPU limit, a 4 GiB memory and swap limit, a process limit, a read-only root filesystem, and an isolated writable data volume. No worker receives the Docker socket or the store's credentials. A running application joins only its own internal Docker network, created in isolated gateway mode (Docker 28 or later): it has no route to the internet, to the host or to another application. A small door container (`workers/door.py`) joins that network and the default bridge, publishes the loopback port and copies TCP bytes to the application. Downloads happen only in the preparation container, before the application starts. Models are never evicted by application admission.
 
+## Make an application
+
+A signed-in person describes an app in one sentence on the store's Make page. The gateway asks the writer model for one Gradio `app.py`, checks that its interface builds in a container with no network, and on failure sends the error back to the writer once. The app is then stored under the gateway state (`made/<id>.json`), prepared with no network and started like any other application. A later sentence changes the same app; the writer sees the earlier requests and the current source.
+
+A made app is a front end. Its back end is the store's chat model: the app imports `store.ask` or `store.stream`, which call `store:8080` on its own internal network. The door answers there, accepts only `POST /v1/chat/completions`, one request at a time, at most 1,024 output tokens, and forwards it to the model with the store's inference key. The app never holds a key and has no other route out. When the model is stopped, the app shows that it must be started; the store's GPU admission is unchanged.
+
+Gateway configuration:
+
+| Field | Meaning |
+| --- | --- |
+| `writer` | `{kind: "anthropic" \| "openai", url, model}`. The key is the `AIAS_WRITER_KEY` environment variable of the gateway service. Without it the Make page reports that no writer is set up. |
+| `model` | `{name}` uses the store's own model through the control plane on `aias_default`. `{name, url, extra}` sends to another OpenAI-compatible endpoint, with its key in `AIAS_MODEL_KEY`. |
+
+The writer runs only while an app is made or changed. Nothing an app's user types is sent to it.
+
 ## Routing and authentication
 
 The gateway listens on Windows `127.0.0.1:11402`, forwarding model traffic to the existing Go service on port 11400 with its original Host header. Public portproxy forwards 11401 to 11402. Applications use `app-<id>.<node-domain>` and have no public worker ports; the gateway reaches each one through its door. Local launches receive a separate loopback gateway port.

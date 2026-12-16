@@ -6,8 +6,8 @@ from pathlib import Path
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("operation", choices=["prepare", "serve"])
-    parser.add_argument("worker", choices=["magicprompt", "anime", "pipeline"])
+    parser.add_argument("operation", choices=["prepare", "serve", "check"])
+    parser.add_argument("worker", choices=["magicprompt", "anime", "pipeline", "made"])
     parser.add_argument("--data", required=True)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--spec")
@@ -27,7 +27,9 @@ if __name__ == "__main__":
     if args.worker == "pipeline":
         import json
         module.configure(json.loads(args.spec))
-    if args.operation == "prepare":
+    if args.operation == "check":
+        module.check()
+    elif args.operation == "prepare":
         module.prepare(data)
     else:
         import hmac

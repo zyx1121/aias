@@ -5,7 +5,7 @@ import { LoaderCircle } from "lucide-react";
 import { TaskShell } from "@/components/task-shell";
 import { buttonVariants } from "@/components/ui/button";
 import { api, errorMessage, post } from "@/lib/api";
-import { applicationPhases, type Application } from "@/lib/applications";
+import { applicationPhases, launchAllowed, type Application } from "@/lib/applications";
 
 export default function ApplicationLaunch() {
   const [title, setTitle] = useState("開啟應用");
@@ -28,7 +28,7 @@ export default function ApplicationLaunch() {
         if (app.phase === "ready") {
           const launch = await post<{url: string}>(`apps/${id}/launch`);
           const target = new URL(launch.url);
-          const allowed = target.hostname === `app-${id}.${window.location.hostname}` && target.protocol === "https:" || target.hostname === "127.0.0.1" && ["127.0.0.1", "localhost"].includes(window.location.hostname) && target.protocol === "http:";
+          const allowed = launchAllowed(launch.url, id, window.location);
           if (!allowed) throw new Error("應用網址不正確。");
           if (live) window.location.replace(target.href);
           return;

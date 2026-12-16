@@ -2,10 +2,88 @@
 
 The application sits on an internal Docker network with no route out. This
 relay joins that network and the default bridge, and copies TCP bytes from the
-published port to the application. It never reads or changes the traffic.
+published port to the application. It never reads or changes that traffic.
+
+For an application made in the store, the door also answers on the internal
+network as `store:8080`. It accepts only chat completions, one at a time,
+and forwards them to the store's model with a key the application never sees.
 """
 import argparse
 import asyncio
+import http.server
+import json
+import os
+import threading
+import urllib.error
+import urllib.request
+
+MAX_BODY = 1_000_000
+MAX_TOKENS = 1024
+
+
+def model_server(listen: int):
+    url, key, model = os.environ["AIAS_MODEL_URL"], os.environ.pop("AIAS_MODEL_KEY", ""), os.environ["AIAS_MODEL_NAME"]
+    extra = json.loads(os.environ.get("AIAS_MODEL_EXTRA") or "{}")
+    busy = threading.Semaphore(1)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def fail(self, code, message):
+            body = json.dumps({"error": {"message": message}}).encode()
+            self.send_response(code)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            print("model", code, message, flush=True)
+
+        def do_GET(self):
+            self.fail(404, "not found")
+
+        def do_POST(self):
+            if self.path != "/v1/chat/completions":
+                return self.fail(404, "not found")
+            length = int(self.headers.get("content-length") or 0)
+            if length <= 0 or length > MAX_BODY:
+                return self.fail(413, "request too large")
+            try:
+                request = json.loads(self.rfile.read(length))
+                messages = [{"role": m["role"], "content": str(m["content"])} for m in request["messages"] if m.get("role") in ("system", "user", "assistant")]
+                tokens = min(int(request.get("max_tokens") or MAX_TOKENS), MAX_TOKENS)
+            except (ValueError, KeyError, TypeError):
+                return self.fail(400, "messages are required")
+            if not messages:
+                return self.fail(400, "messages are required")
+            if not busy.acquire(blocking=False):
+                return self.fail(429, "this application already has a request")
+            try:
+                body = json.dumps({**extra, "model": model, "messages": messages, "stream": True, "max_tokens": tokens}).encode()
+                headers = {"content-type": "application/json"}
+                if key:
+                    headers["authorization"] = "Bearer " + key
+                try:
+                    upstream = urllib.request.urlopen(urllib.request.Request(url, body, headers), timeout=180)
+                except urllib.error.HTTPError as error:
+                    return self.fail(503 if error.code in (404, 409, 503) else 502, "model %d" % error.code)
+                except OSError:
+                    return self.fail(503, "model unreachable")
+                self.send_response(200)
+                self.send_header("content-type", "text/event-stream")
+                self.end_headers()
+                with upstream:
+                    for line in upstream:
+                        self.wfile.write(line)
+                        self.wfile.flush()
+                print("model 200", flush=True)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                busy.release()
+
+    server = http.server.ThreadingHTTPServer(("0.0.0.0", listen), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 async def pipe(reader, writer):
@@ -37,6 +115,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--listen", type=int, required=True)
     parser.add_argument("--target", required=True, help="host:port of the application")
+    parser.add_argument("--model-listen", type=int, default=0, help="serve the store's model on this port")
     args = parser.parse_args()
+    if args.model_listen:
+        model_server(args.model_listen)
     host, port = args.target.rsplit(":", 1)
     asyncio.run(main(args.listen, host, int(port)))
