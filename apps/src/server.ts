@@ -1,14 +1,17 @@
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse, type OutgoingHttpHeaders } from "node:http";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DockerEngine, type Engine } from "./engine.js";
 import { AppManager, type ModelState, type Options } from "./manager.js";
-import { getRecipe } from "./catalog.js";
+import { getRecipe, loadMade, madeID, removeMade, saveMade, type Recipe } from "./catalog.js";
+import { title, write, type Message, type Writer } from "./writer.js";
 import { AppSessions, cookieValue, routeHost, sameOrigin } from "./security.js";
 
-export type Config = {port: number; domain: string; upstreamPort: number; state: string; root: string; distro?: string; image: string};
+/** writer: the model that writes made apps; its key is AIAS_WRITER_KEY. model: the chat model made apps call; with no url it is the store's own model. */
+export type Config = {port: number; domain: string; upstreamPort: number; state: string; root: string; distro?: string; image: string;
+  writer?: Omit<Writer, "key">; model?: {name: string; url?: string; network?: string; extra?: Record<string, unknown>}};
 const hop = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"]);
 function headers(input: IncomingMessage["headers"], app = false): OutgoingHttpHeaders {
   return Object.fromEntries(Object.entries(input).filter(([key]) => !hop.has(key) && !["x-aias-worker", "x-forwarded-host", "x-forwarded-for", "forwarded"].includes(key) && !(app && ["cookie", "authorization", "set-cookie", "access-control-allow-origin", "access-control-allow-credentials"].includes(key))));
@@ -77,7 +80,42 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
     if (!response.ok) throw new Error("模型服務暫時無法連線。");
     return await response.json() as ModelState;
   }
-  const manager = new AppManager({state: config.state, engine: engine ?? new DockerEngine({root: config.root, distro: config.distro, image: config.image}), modelState, hostMemory});
+  async function inferenceKey(): Promise<string> {
+    if (process.env.AIAS_MODEL_KEY) return process.env.AIAS_MODEL_KEY;
+    await modelState();
+    const response = await control("api-key");
+    if (!response.ok) throw new Error("無法取得模型金鑰。");
+    return (await response.json() as {key: string}).key;
+  }
+  const model = config.model ? {url: config.model.url ?? "http://aias-mcp-1:11400/v1/chat/completions", name: config.model.name, network: config.model.url ? config.model.network : config.model.network ?? "aias_default", extra: config.model.extra, key: inferenceKey} : undefined;
+  loadMade(config.state);
+  const docker = engine ?? new DockerEngine({root: config.root, distro: config.distro, image: config.image, model});
+  const manager = new AppManager({state: config.state, engine: docker, modelState, hostMemory});
+  let making: Promise<unknown> = Promise.resolve();
+  async function make(prompt: string, id?: string): Promise<{id: string; title: string; reply: string}> {
+    if (!config.writer || !process.env.AIAS_WRITER_KEY) throw new Error("這台電腦還沒設定寫程式的模型。");
+    if (!docker.check) throw new Error("應用執行環境不支援做新應用。");
+    const prior = id ? getRecipe(id) : undefined;
+    if (id && (!madeID.test(id) || prior?.worker !== "made")) throw new Error("只能修改在商店裡做的應用。");
+    const writer: Writer = {...config.writer, key: process.env.AIAS_WRITER_KEY};
+    const history: Message[] = prior?.made?.messages ?? [];
+    const messages: Message[] = [...history, {role: "user", content: prompt}];
+    let source = await write(writer, messages);
+    let error = await docker.check(source);
+    if (error) {
+      // One repair round: the writer sees the error, as a developer would.
+      source = await write(writer, [...messages, {role: "assistant", content: source}, {role: "user", content: `Running app.py failed with this error. Return the whole fixed app.py.\n\n${error.slice(-2000)}`}]);
+      error = await docker.check(source);
+      if (error) { console.error("Made application check failure:", error.slice(-2000)); throw new Error("做出來的應用無法執行，請換個說法再試。"); }
+    }
+    const appID = prior?.id ?? `made-${createHash("sha256").update(randomBytes(16)).digest("hex").slice(0, 8)}`;
+    const recipe: Recipe = {id: appID, title: title(source), description: (prior?.made?.messages[0]?.content ?? prompt).slice(0, 80), space: "", revision: "", likes: 0, license: "", ram_mib: 1024, disk_mib: 512, worker: "made", runtime: "CPU", source,
+      made: {messages: [...messages, {role: "assistant" as const, content: source}].slice(-12), created: prior?.made?.created ?? Date.now()}};
+    if (prior) await manager.stop(appID);
+    saveMade(config.state, recipe);
+    await manager.start(appID);
+    return {id: appID, title: recipe.title, reply: prior ? "改好了。" : "做好了，右邊可以直接用。"};
+  }
   async function authenticated(request: IncomingMessage): Promise<boolean> {
     const result = await localRequest(config.upstreamPort, "session", request.headers.host ?? rootHost, request.headers.cookie ?? "");
     return result.ok && (await result.json() as {authenticated?: boolean}).authenticated === true;
@@ -117,6 +155,22 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
         try { await forward(request, response, running.port, running.secret); } finally { if (active) running.active--; }
         return;
       }
+      if (route.kind === "store" && url.pathname === "/api/v1/make" && request.method === "POST") {
+        if (!await authenticated(request)) { reply(response, 401, {error: {message: "請先登入。"}}); return; }
+        const data = JSON.parse(await body(request, 8192) || "{}") as {prompt?: unknown; id?: unknown};
+        const prompt = typeof data.prompt === "string" ? data.prompt.trim() : "";
+        if (!prompt || prompt.length > 2000) throw new Error("請用一段話說想做什麼，2,000 字以內。");
+        if (data.id !== undefined && typeof data.id !== "string") throw new Error("找不到這個應用。");
+        // One make at a time keeps the writer's cost and the host's memory bounded.
+        const result = making.then(() => make(prompt, data.id as string | undefined)); making = result.catch(() => {});
+        reply(response, 200, await result); return;
+      }
+      if (route.kind === "store" && /^\/api\/v1\/make\/made-[a-f0-9]{8}$/.test(url.pathname) && request.method === "GET") {
+        if (!await authenticated(request)) { reply(response, 401, {error: {message: "請先登入。"}}); return; }
+        const recipe = getRecipe(url.pathname.split("/")[4]!);
+        if (recipe?.worker !== "made") { reply(response, 404, {error: {message: "找不到這個應用。"}}); return; }
+        reply(response, 200, {id: recipe.id, title: recipe.title, requests: (recipe.made?.messages ?? []).filter(row => row.role === "user").map(row => row.content), source: recipe.source}); return;
+      }
       if (route.kind === "store" && (url.pathname === "/api/v1/apps" || url.pathname.startsWith("/api/v1/apps/"))) {
         if (!await authenticated(request)) { reply(response, 401, {error: {message: "請先登入。"}}); return; }
         const parts = url.pathname.split("/").filter(Boolean);
@@ -126,7 +180,7 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
         const parsed = JSON.parse(await body(request) || "{}");
         if (Object.keys(parsed).length > 0) throw new Error("應用使用已驗證的預設設定。");
         if (action === "start") { reply(response, 202, await manager.start(id)); return; }
-        if (action === "stop" || action === "uninstall") { await manager.stop(id, action === "uninstall"); reply(response, 200, {ok: true}); return; }
+        if (action === "stop" || action === "uninstall") { await manager.stop(id, action === "uninstall"); if (action === "uninstall") removeMade(config.state, id); reply(response, 200, {ok: true}); return; }
         if (action === "launch") {
           if (manager.entries.get(id)?.phase !== "ready") throw new Error("應用尚未啟動。");
           const origin = host === config.domain ? `https://app-${id}.${config.domain}` : `http://127.0.0.1:${await localPort(id)}`;

@@ -26,7 +26,7 @@ export class AppManager {
     const file = join(options.state, "applications.json");
     if (existsSync(file)) for (const row of JSON.parse(readFileSync(file, "utf8")) as Entry[]) if (getRecipe(row.id)) this.entries.set(row.id, {...row, phase: row.desired || activePhases.has(row.phase) ? "stopping" : "stopped"});
   }
-  list() { return catalog.map(recipe => ({...recipe, ...(this.entries.get(recipe.id) ?? {phase: "stopped", installed: false}), active_requests: this.running.get(recipe.id)?.active ?? 0})); }
+  list() { return catalog.map(({source: _source, made, ...recipe}) => ({...recipe, made: made !== undefined, ...(this.entries.get(recipe.id) ?? {phase: "stopped", installed: false}), active_requests: this.running.get(recipe.id)?.active ?? 0})); }
   exclusive<T>(work: () => Promise<T>): Promise<T> {
     const result = this.serial.then(work); this.serial = result.catch(() => {}); return result;
   }
