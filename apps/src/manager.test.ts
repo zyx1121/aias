@@ -184,3 +184,87 @@ test("an app killed for running out of memory starts again by itself", async t =
   await manager.reconcile();
   assert.equal(manager.entries.get("magicprompt")?.phase, "error");
 });
+
+function gpuFixture(t: {after: (fn: () => Promise<void>) => void}) {
+  const state = mkdtempSync(join(process.cwd(), ".aias-manager-test-"));
+  const models: ModelState = {gpu: {memory_total_mib: 10240, memory_free_mib: 9000}, budget_mib: 8704, deployments: []};
+  const placements: boolean[] = []; let failGPU = false;
+  const engine: Engine = {
+    memoryBudget: async () => 65536, ensure: async () => {}, prepare: async () => {},
+    start: async (_recipe, secret, _signal, placement) => {
+      placements.push(placement!.gpu);
+      if (placement!.gpu && failGPU) throw new Error("no CUDA");
+      return {port: 12345, secret, active: 0, gpu: placement!.gpu};
+    },
+    stop: async () => {}, uninstall: async () => {},
+    ready: async (_id, runtime) => { Object.assign(runtime, runtime.gpu ? {device: "gpu"} : {device: "cpu", reason: "gpu-full"}); return true; },
+  };
+  const manager = new AppManager({state, engine, modelState: async () => models, hostMemory: () => ({total: 65536, free: 65536}), gpu: true});
+  t.after(async () => { await manager.close(); rmSync(state, {recursive: true, force: true}); });
+  return {manager, models, placements, failGPU: (value: boolean) => { failGPU = value; }};
+}
+
+test("an app moved to CPU for a model returns to the GPU when the model stops", async t => {
+  const f = gpuFixture(t);
+  f.models.deployments.push({alias: "big", ram_mib: 1024, vram_mib: 8000, phase: "ready"});
+  await f.manager.restore();
+  await f.manager.start("magicprompt"); await until(() => f.manager.entries.get("magicprompt")?.phase === "ready");
+  assert.deepEqual(f.placements, [false]);
+  await f.manager.reconcile();
+  assert.deepEqual(f.placements, [false], "the model still holds the GPU");
+  // A busy app keeps running where it is.
+  f.models.deployments.length = 0;
+  f.manager.running.get("magicprompt")!.active = 1;
+  await f.manager.reconcile();
+  assert.deepEqual(f.placements, [false]);
+  // A model the service is about to restore holds the memory too.
+  f.manager.running.get("magicprompt")!.active = 0;
+  f.models.deployments.push({alias: "big", ram_mib: 1024, vram_mib: 8000, phase: "stopped", desired_running: true});
+  await f.manager.reconcile();
+  assert.deepEqual(f.placements, [false]);
+  f.models.deployments.length = 0;
+  await f.manager.reconcile();
+  assert.deepEqual(f.placements, [false, true]);
+  assert.equal(f.manager.list().find(app => app.id === "magicprompt")?.device, "gpu");
+  assert.equal(f.manager.gpuReservation(), 1024);
+});
+
+test("an app the user or the app itself put on CPU stays there", async t => {
+  const f = gpuFixture(t);
+  f.models.gpu!.memory_free_mib = 300;
+  await f.manager.restore();
+  await f.manager.start("magicprompt"); await until(() => f.manager.entries.get("magicprompt")?.phase === "ready");
+  assert.deepEqual(f.placements, [false], "measured free memory too small");
+  f.models.gpu!.memory_free_mib = 9000;
+  f.failGPU(true);
+  await f.manager.reconcile();
+  // The GPU start failed: the app runs on CPU again rather than breaking.
+  assert.deepEqual(f.placements, [false, true, false]);
+  assert.equal(f.manager.entries.get("magicprompt")?.phase, "ready");
+  await f.manager.reconcile();
+  assert.deepEqual(f.placements, [false, true, false], "no new attempt for a while");
+});
+
+test("GPU apps take turns: a second app waits until the first has finished", async t => {
+  const f = gpuFixture(t);
+  await f.manager.restore();
+  await f.manager.start("magicprompt"); await f.manager.start("anime-background");
+  await until(() => f.manager.entries.get("magicprompt")?.phase === "ready" && f.manager.entries.get("anime-background")?.phase === "ready");
+  const never = new AbortController().signal;
+  const first = await f.manager.gpuTurn("magicprompt", never);
+  // The same app's result stream joins its turn at once.
+  const stream = await f.manager.gpuTurn("magicprompt", never);
+  let admitted = false;
+  const second = f.manager.gpuTurn("anime-background", never).then(release => { admitted = true; return release; });
+  const leaving = new AbortController();
+  const gone = f.manager.gpuTurn("anime-background", leaving.signal);
+  leaving.abort();
+  await assert.rejects(gone);
+  first(); await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(admitted, false, "the first app still streams its result");
+  stream();
+  await new Promise(resolve => setTimeout(resolve, 2300));
+  assert.equal(admitted, true);
+  (await second)();
+  await assert.rejects(f.manager.gpuTurn("magicprompt", never, 50), /顯示卡忙碌中/);
+});

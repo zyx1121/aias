@@ -167,8 +167,19 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
         if (!sessions.valid(cookieValue(request.headers.cookie, cookieName), id)) { reply(response, 401, {error: "請從 AI App Store 開啟應用。"}); return; }
         if (Number(request.headers["content-length"] ?? 0) > 20 * 1024 * 1024) { reply(response, 413, {error: "上傳檔案過大。"}); return; }
         const active = request.method === "POST" || /\/(queue|call)\//.test(url.pathname);
-        if (active) running.active++;
-        try { await forward(request, response, running.port, running.secret); } finally { if (active) running.active--; }
+        if (!active) { await forward(request, response, running.port, running.secret); return; }
+        // A waiting request counts as active too: the app must not move or stop under it.
+        let counted = running; counted.active++;
+        let release = () => {};
+        try {
+          const gone = new AbortController(); response.once("close", () => gone.abort());
+          release = await manager.gpuTurn(id, gone.signal);
+          // The app may have started again while this request waited: use its current port and secret.
+          const current = manager.running.get(id);
+          if (!current || manager.entries.get(id)?.phase !== "ready") { reply(response, 503, {error: "應用尚未啟動，請回商店啟動。"}); return; }
+          if (current !== counted) { counted.active--; counted = current; counted.active++; }
+          await forward(request, response, counted.port, counted.secret);
+        } finally { counted.active--; release(); }
         return;
       }
       if (route.kind === "store" && url.pathname === "/api/v1/make" && request.method === "POST") {
