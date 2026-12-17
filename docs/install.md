@@ -24,16 +24,16 @@ A file in an MSI cabinet must stay under 2 GB ([Windows Installer team](https://
 
 1. It reads the image tag and its release parts from `apps/runtime-image-cuda.json`. Each part is under 2 GiB and pinned by SHA-256.
 2. It checks for about 4 times the download size free on the cache drive.
-3. It downloads each part to `C:\ProgramData\aias\cache\cuda-image` with a progress bar, retrying 5 times, and checks its SHA-256.
+3. It downloads each part to `C:\ProgramData\aias\downloads\cuda-image` with a progress bar, retrying 5 times, and checks its SHA-256.
 4. It loads the parts into Docker in the `aias` distro, then deletes them.
 
-A download that stops resumes from where it stopped the next time the script runs. A part with the wrong SHA-256 is deleted and downloaded again on the next run.
+A download that stops resumes from where it stopped the next time the script or setup runs. A part with the wrong SHA-256 is deleted and downloaded again on the next run.
 
-Offline, setup still finishes: applications run on the CPU image, and setup prints the 2 commands to run later. To install the GPU image on a PC with no network, download the parts from the release page on another PC, copy them to `C:\ProgramData\aias\cache\cuda-image`, and run as administrator:
+Offline, setup still finishes: applications run on the CPU image, and setup prints the 2 commands to run later. To install the GPU image on a PC with no network, download the parts from the release page on another PC, copy them to `C:\ProgramData\aias\downloads\cuda-image`, and run as administrator:
 
 ```powershell
-& "$env:ProgramFiles\AIAS Store\scripts\install-gpu-image.ps1"
-& "$env:ProgramFiles\AIAS Store\scripts\install-apps.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\AIAS Store\scripts\install-gpu-image.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\AIAS Store\scripts\install-apps.ps1" -Distro aias
 ```
 
 An Intel host never downloads the CUDA image: its applications cannot use CUDA.

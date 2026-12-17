@@ -60,7 +60,9 @@ if ($Distro -eq 'aias' -and (Test-Path "$AppDir\apps\runtime-image-cuda.json")) 
   try { $image = & "$AppDir\scripts\install-gpu-image.ps1" -AppDir $AppDir -Distro $Distro | Select-Object -Last 1 }
   catch {
     Write-Warning "The GPU application image is not installed: $($_.Exception.Message)"
-    Write-Warning "Applications run on CPU for now. To give them the GPU later, run as administrator: & `"$AppDir\scripts\install-gpu-image.ps1`", then & `"$AppDir\scripts\install-apps.ps1`""
+    Write-Warning 'Applications run on CPU for now. To give them the GPU later, run these 2 commands as administrator:'
+    Write-Warning "powershell -NoProfile -ExecutionPolicy Bypass -File `"$AppDir\scripts\install-gpu-image.ps1`""
+    Write-Warning "powershell -NoProfile -ExecutionPolicy Bypass -File `"$AppDir\scripts\install-apps.ps1`" -Distro aias"
   }
 }
 # Keep settings added by hand (writer, model, gpu); setup owns only the keys below.

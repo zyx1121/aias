@@ -3,11 +3,13 @@
 # The MSI carries only the CPU image: a file in an MSI cabinet must stay under 2 GB, and the CUDA image
 # is about 4.5 GB compressed. apps\runtime-image-cuda.json names the image and its release parts, each
 # under 2 GiB and pinned by SHA-256. A download that stops resumes on the next run.
-# Prints the image tag on success. Run it again by hand after setup when the PC was offline.
+# Prints the image tag on success. Run it again by hand after setup when the PC was offline:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File "<AIAS Store>\scripts\install-gpu-image.ps1"
 param(
   [string]$AppDir = (Split-Path $PSScriptRoot -Parent),
   [string]$Distro = 'aias',
-  [string]$Cache = (Join-Path $env:ProgramData 'aias\cache\cuda-image')
+  # Not under aias\cache: install.ps1 empties that on every run, and these parts must survive for a resume.
+  [string]$Cache = (Join-Path $env:ProgramData 'aias\downloads\cuda-image')
 )
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
@@ -25,7 +27,9 @@ $ErrorActionPreference = 'Continue'
 & wsl.exe -d $Distro -u root --exec docker image inspect $spec.image *> $null
 $present = $LASTEXITCODE -eq 0
 $ErrorActionPreference = 'Stop'
-if ($present) { Write-Host "The GPU application image $($spec.image) is already installed."; Write-Output $spec.image; return }
+# Parts are only needed until the image is loaded. A part that cannot be deleted now is deleted on the next run.
+function Remove-Parts { foreach ($part in $spec.parts) { Remove-Item (Join-Path $Cache $part.name) -ErrorAction SilentlyContinue } }
+if ($present) { Remove-Parts; Write-Host "The GPU application image $($spec.image) is already installed."; Write-Output $spec.image; return }
 
 $total = ($spec.parts | Measure-Object -Property size -Sum).Sum
 $release = $spec.base -replace '/releases/download/', '/releases/tag/'
@@ -48,7 +52,7 @@ foreach ($part in $spec.parts) {
     & curl.exe -fL --progress-bar --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -C - -o $file "$($spec.base)/$($part.name)"
     $code = $LASTEXITCODE
     if ($code -ne 0) {
-      throw "Download of part $index stopped (curl exit $code). Check the network and run this script again: it resumes. Offline, download the parts from $release on another PC, copy them to $Cache, and run it again."
+      throw "Download of part $index stopped (curl exit $code). Check the network and run this script again: it resumes. Offline, download the parts from $release on another PC and copy them to $Cache first."
     }
     if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $part.sha256) { Remove-Item $file; throw "Part $index does not match its SHA-256 and was deleted. Run this script again to download it." }
     Write-Host "Part $index checked (SHA-256 $($part.sha256.Substring(0, 12)))."
@@ -59,6 +63,6 @@ Write-Host 'Loading the GPU application image into Docker.'
 # No double quotes inside: Windows PowerShell 5.1 does not escape them for native commands. The paths have no spaces.
 Invoke-AppWsl bash -c 'set -o pipefail; cat -- $@ | docker load' load @files | Out-Host
 Invoke-AppWsl docker image inspect $spec.image | Out-Null
-foreach ($part in $spec.parts) { Remove-Item (Join-Path $Cache $part.name) }
+Remove-Parts
 Write-Host "The GPU application image $($spec.image) is installed."
 Write-Output $spec.image
