@@ -35,6 +35,9 @@ test("a changed lock or revision installs again", () => {
   const other = {...recipe, original: {...recipe.original!, lock: {...lock, packages: ["gradio==5.50.1"]}}};
   assert.notEqual(versionForRecipe(recipe), versionForRecipe(other));
   assert.notEqual(versionForRecipe(recipe), versionForRecipe({...recipe, revision: "b".repeat(40)}));
+  // An environment prepared for the CUDA image is not reused by the CPU image, nor the other way.
+  assert.notEqual(versionForRecipe(recipe), versionForRecipe(recipe, true));
+  assert.match(versionForRecipe(recipe), /^original-v2:/);
   // Validation identity is the Space and its launch settings, not the lock it produced.
   assert.equal(originalFingerprint(recipe), originalFingerprint(other));
 });

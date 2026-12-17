@@ -57,7 +57,7 @@ New-Item -ItemType Directory -Force $state | Out-Null
 # runtime-image-cuda.json: parts under 2 GiB on the release, each pinned by SHA-256. Offline, or when
 # the download fails, applications run on the CPU image and setup can be run again later.
 function Install-CudaImage($spec) {
-  if ($spec.image -notmatch '^aias-apps:sha-[a-f0-9]{40}$' -or $spec.base -notmatch '^https://github\.com/zyx1121/aias/releases/download/[A-Za-z0-9._-]+$') { throw 'Invalid CUDA image manifest.' }
+  if ($spec.image -cnotmatch '^aias-apps:sha-[a-f0-9]{40}$' -or $spec.base -cnotmatch '^https://github\.com/zyx1121/aias/releases/download/v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$' -or @($spec.parts).Count -lt 1) { throw 'Invalid CUDA image manifest.' }
   $ErrorActionPreference = 'Continue'
   & wsl.exe -d $Distro -u root --exec docker image inspect $spec.image *> $null
   $present = $LASTEXITCODE -eq 0
@@ -67,8 +67,10 @@ function Install-CudaImage($spec) {
   New-Item -ItemType Directory -Force $cache | Out-Null
   $files = @()
   foreach ($part in $spec.parts) {
-    if ($part.name -notmatch '^[A-Za-z0-9._-]+$' -or $part.sha256 -notmatch '^[a-f0-9]{64}$') { throw 'Invalid CUDA image part.' }
+    if ($part.name -cnotmatch '^aias-apps-[a-f0-9]{40}-cuda\.tar\.gz\.part[0-9]{2}$' -or $part.sha256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid CUDA image part.' }
     $file = Join-Path $cache $part.name
+    # A whole part with the wrong bytes cannot resume: download it again.
+    if ((Test-Path $file) -and (Get-Item $file).Length -ge $part.size -and (Get-FileHash $file -Algorithm SHA256).Hash -ne $part.sha256) { Remove-Item $file }
     if (-not (Test-Path $file) -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $part.sha256) {
       Write-Host "Downloading $($part.name) ($([math]::Round($part.size / 1GB, 1)) GB)"
       & curl.exe -fL --retry 5 --retry-all-errors -C - -o $file "$($spec.base)/$($part.name)"
@@ -77,7 +79,8 @@ function Install-CudaImage($spec) {
     }
     $files += (Invoke-AppWsl wslpath -a $file).Trim()
   }
-  Invoke-AppWsl bash -c 'set -o pipefail; cat "$@" | docker load' load @files | Out-Host
+  # No double quotes inside: Windows PowerShell 5.1 does not escape them for native commands. The paths have no spaces.
+  Invoke-AppWsl bash -c 'set -o pipefail; cat -- $@ | docker load' load @files | Out-Host
   Invoke-AppWsl docker image inspect $spec.image | Out-Null
   foreach ($part in $spec.parts) { Remove-Item (Join-Path $cache $part.name) }
   return $spec.image

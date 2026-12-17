@@ -14,6 +14,7 @@ cpu="aias-apps:sha-$commit-cpu" cuda="aias-apps:sha-$commit"
 docker build -f apps/Dockerfile --build-arg VARIANT=cpu -t "$cpu" .
 docker build -f apps/Dockerfile --build-arg VARIANT=cuda -t "$cuda" .
 mkdir -p "$out"
+rm -f "$out/aias-apps-$commit-cuda.tar.gz.part"*
 docker save "$cpu" | gzip -1 > "$out/runtime-image.tar.gz"
 (cd "$out" && sha256sum runtime-image.tar.gz > runtime-image.sha256)
 printf '%s\n' "$cpu" > "$out/runtime-image-tag.txt"

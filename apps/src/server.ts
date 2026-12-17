@@ -102,7 +102,7 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
     const response = await control("applications/gpu", {method: "PUT", headers: {"content-type": "application/json"}, body: JSON.stringify({mib})});
     if (!response.ok) throw new Error(`model service answered ${response.status}`);
   };
-  const manager = new AppManager({state: config.state, engine: docker, modelState, hostMemory, gpu: config.gpu !== false && !cpuImage(config.image), reportVRAM});
+  const manager = new AppManager({state: config.state, engine: docker, modelState, hostMemory, gpu: config.gpu !== false && !cpuImage(config.image), cpuImage: cpuImage(config.image), reportVRAM});
   let making: Promise<unknown> = Promise.resolve();
   async function make(prompt: string, id?: string): Promise<{id: string; title: string; reply: string; startError?: string}> {
     const writerKey = secret("AIAS_WRITER_KEY", config.writer?.keyFile);

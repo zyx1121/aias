@@ -10,6 +10,7 @@ export type Entry = {id: string; installed: boolean; desired: boolean; phase: Ph
 export type ModelState = {gpu?: {backend?: string; shared_memory?: boolean; memory_total_mib?: number; memory_free_mib?: number}; gpu_error?: string; budget_mib?: number; deployments: {alias: string; ram_mib: number; vram_mib?: number; phase: string}[]; jobs?: {kind: string; state: string}[]};
 export type Options = {state: string; engine: Engine; modelState: () => Promise<ModelState>; hostMemory?: () => {total: number; free: number};
   /** Applications may use the model service's NVIDIA GPU. An Intel GPU (shared memory) is never given to them. */ gpu?: boolean;
+  /** The gateway runs the CPU application image: installed originals keep packages for that image only. */ cpuImage?: boolean;
   /** Tell the model service how much GPU memory applications hold, so it plans around them. */ reportVRAM?: (mib: number) => Promise<void>};
 const mib = 1024 * 1024;
 const activePhases = new Set<Phase>(["preparing", "dependencies", "downloading", "loading", "ready", "stopping"]);
@@ -184,11 +185,11 @@ export class AppManager {
       const recipe = getRecipe(id); if (!recipe) throw new Error("找不到這個應用。");
       const prior = this.entries.get(id); if (prior && activePhases.has(prior.phase)) return {...prior};
       if (!await this.memoryFits(recipe.ram_mib)) throw new Error("記憶體不足，請先停止其他模型或應用。");
-      const installed = prior?.installed === true && prior.version === versionForRecipe(recipe);
+      const installed = prior?.installed === true && prior.version === versionForRecipe(recipe, this.options.cpuImage);
       const pendingDisk = catalog.filter(item => ["preparing", "dependencies", "downloading"].includes(this.entries.get(item.id)?.phase ?? "")).reduce((sum, item) => sum + item.disk_mib, 0);
       const disk = statfsSync(this.options.state);
       if (disk.bavail * disk.bsize < ((installed ? 512 : recipe.disk_mib) + pendingDisk + 2048) * mib) throw new Error("磁碟空間不足。");
-      const entry: Entry = {id, installed, desired: true, phase: "preparing", version: versionForRecipe(recipe)}; this.entries.set(id, entry); this.save();
+      const entry: Entry = {id, installed, desired: true, phase: "preparing", version: versionForRecipe(recipe, this.options.cpuImage)}; this.entries.set(id, entry); this.save();
       const controller = new AbortController();
       const task = this.launch(recipe, controller.signal).catch(async error => {
         try { await this.options.engine.stop(id); } catch { /* Keep the reservation until operator recovery if cleanup fails. */
