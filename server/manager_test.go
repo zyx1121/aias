@@ -309,3 +309,24 @@ func TestApplicationVRAMIsReservedNotForeign(t *testing.T) {
 		t.Fatalf("reported application memory should be reserved: %+v", p)
 	}
 }
+
+func TestIdleApplicationsYieldTheGPUToAModel(t *testing.T) {
+	m := testManager(t, &fakeDriver{})
+	addDeployment(m, "qwen35", "ready")
+	m.SetApplicationVRAM(3072)
+	m.mu.Lock()
+	m.gpu.Used, m.gpu.Free = 1024+3072, 10240-1024-3072
+	m.mu.Unlock()
+	p, _ := m.Plan("sd-turbo")
+	if !p.CanFit || !p.YieldApps || len(p.Evict) != 1 || p.Evict[0] != "qwen35" {
+		t.Fatalf("idle applications should yield before the plan gives up: %+v", p)
+	}
+	m.SetApplicationVRAM(0)
+	m.mu.Lock()
+	m.gpu.Used, m.gpu.Free = 1024, 10240-1024
+	m.mu.Unlock()
+	p, _ = m.Plan("sd-turbo")
+	if p.YieldApps {
+		t.Fatalf("no applications hold the GPU: %+v", p)
+	}
+}

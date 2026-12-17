@@ -23,6 +23,7 @@ export class AppManager {
   private restoring = true;
   private reconciling = false;
   private healthFailures = new Map<string, number>();
+  private oomRestarts = new Map<string, number>();
   constructor(readonly options: Options) {
     mkdirSync(options.state, {recursive: true});
     const file = join(options.state, "applications.json");
@@ -38,6 +39,33 @@ export class AppManager {
   /** GPU memory held by running applications that were given the GPU and did not report computing on CPU. */
   gpuReservation(except?: string) { return [...this.running].filter(([id, runtime]) => id !== except && runtime.gpu && runtime.device !== "cpu").reduce((sum, [id]) => sum + vramFor(getRecipe(id)!), 0); }
   private async reportVRAM() { await (this.options.reportVRAM?.(this.gpuReservation()) ?? Promise.resolve()).catch(error => console.error("Application GPU memory report failed:", error instanceof Error ? error.message : error)); }
+  /**
+   * Give the GPU back to a model: restart each idle GPU application on CPU (reason gpu-full).
+   * Runs inside exclusive(). An app serving a request keeps the GPU.
+   */
+  async yieldGPU() {
+    for (const [id, runtime] of [...this.running]) {
+      const recipe = getRecipe(id);
+      if (!recipe || !runtime.gpu || runtime.device === "cpu" || runtime.active > 0 || this.entries.get(id)?.phase !== "ready") continue;
+      await this.relaunch(recipe, {gpu: false, reason: "gpu-full"});
+    }
+    await this.reportVRAM();
+  }
+  /** Start a running app again in place, with the given placement. Runs inside exclusive(). */
+  private async relaunch(recipe: Recipe, placement: Placement) {
+    const id = recipe.id;
+    this.phase(id, "loading");
+    try {
+      await this.options.engine.stop(id); this.running.delete(id);
+      const next = await this.options.engine.start(recipe, randomBytes(32).toString("hex"), AbortSignal.timeout(5 * 60_000), placement); this.running.set(id, next);
+      const deadline = Date.now() + 5 * 60_000;
+      while (!await this.options.engine.ready(id, next)) { if (Date.now() > deadline) throw new Error("載入應用逾時，請重試。"); await new Promise(resolve => setTimeout(resolve, 500)); }
+      this.phase(id, "ready");
+    } catch (error) {
+      await this.options.engine.stop(id).catch(() => {}); this.running.delete(id);
+      this.phase(id, "error", error instanceof Error ? error.message : "應用重新啟動失敗，請重試。");
+    }
+  }
   /** GPU when the host has one and the app's memory fits beside the models; otherwise CPU, with the reason. */
   async placement(recipe: Recipe): Promise<Placement> {
     if (vramFor(recipe) === 0) return {gpu: false, reason: "no-framework"};
@@ -151,7 +179,22 @@ export class AppManager {
       for (const [id, runtime] of this.running) {
         if (this.entries.get(id)?.phase !== "ready") continue;
         let failed = this.healthFailures.get(id) ?? 0;
-        try { failed = await this.options.engine.ready(id, runtime) ? 0 : failed + 1; } catch { failed = 3; }
+        try { failed = await this.options.engine.ready(id, runtime) ? 0 : failed + 1; } catch (error) {
+          failed = 3;
+          // One request used up the app's memory (a picture too large for it). Start it again, so the
+          // next request works, unless that already happened in the last 10 minutes.
+          const recipe = getRecipe(id);
+          if ((error as {oom?: boolean}).oom && recipe && Date.now() - (this.oomRestarts.get(id) ?? 0) > 10 * 60_000) {
+            this.oomRestarts.set(id, Date.now()); this.healthFailures.set(id, 0);
+            console.error(`Application ${id} ran out of memory; starting it again.`);
+            await this.exclusive(async () => {
+              if (this.running.get(id) !== runtime || this.entries.get(id)?.phase !== "ready") return;
+              await this.relaunch(recipe, await this.placement(recipe).catch(() => ({gpu: false, reason: "no-gpu"})));
+              await this.reportVRAM();
+            });
+            continue;
+          }
+        }
         this.healthFailures.set(id, failed);
         if (failed >= 3) await this.exclusive(async () => {
           if (this.running.get(id) !== runtime || this.entries.get(id)?.phase !== "ready") return;

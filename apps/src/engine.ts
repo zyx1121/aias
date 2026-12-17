@@ -154,7 +154,8 @@ export class DockerEngine implements Engine {
       const info = await this.inspect(name(id));
       if (!info?.State?.Running) {
         if (info) console.error("Application startup failure:", (await this.command(["logs", "--tail", "40", name(id)], undefined, undefined, 10000)).slice(-6000));
-        throw new Error("應用初始化或執行失敗，請重試。詳細原因已記錄在容器記錄。");
+        // A request that used up the app's memory: the kernel killed it, and the store may start it again.
+        throw Object.assign(new Error("應用初始化或執行失敗，請重試。詳細原因已記錄在容器記錄。"), {oom: info?.State?.OOMKilled === true});
       }
       return false;
     }

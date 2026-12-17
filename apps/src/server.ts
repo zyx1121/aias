@@ -220,7 +220,9 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
           if (!recipe) throw new Error("找不到模型配方。");
           const planResponse = await control("plan", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({recipe_id: recipe.id})});
           if (!planResponse.ok) throw new Error("無法計算模型資源。");
-          const plan = await planResponse.json() as {evict: string[]};
+          const plan = await planResponse.json() as {evict: string[]; yield_apps?: boolean};
+          // The model needs the GPU memory idle applications hold: they move to CPU, the person does nothing.
+          if (plan.yield_apps && data.start !== false && deployment?.phase !== "ready") await manager.yieldGPU();
           if (data.start !== false && deployment?.phase !== "ready" && !await manager.memoryFits(recipe.ram_mib, alias, data.evict === true ? plan.evict : [], "model")) throw new Error("記憶體不足，請先停止其他應用。");
           await forward(request, response, config.upstreamPort, undefined, raw);
         });
