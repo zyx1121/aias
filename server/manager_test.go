@@ -330,3 +330,19 @@ func TestIdleApplicationsYieldTheGPUToAModel(t *testing.T) {
 		t.Fatalf("no applications hold the GPU: %+v", p)
 	}
 }
+
+func TestApplicationVRAMSurvivesARestart(t *testing.T) {
+	dir := t.TempDir()
+	m, err := NewManager(dir, &fakeDriver{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetApplicationVRAM(3072)
+	again, err := NewManager(dir, &fakeDriver{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.appVRAM != 3072 {
+		t.Fatalf("restarted service forgot the applications' GPU memory: %d", again.appVRAM)
+	}
+}

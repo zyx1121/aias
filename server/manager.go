@@ -120,6 +120,16 @@ func NewManager(dir string, driver Driver) (*Manager, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
+	// Applications keep running while this service restarts. Their last reported GPU memory must
+	// count before Restore plans the models, or it looks like a foreign program's and blocks them.
+	if data, err := os.ReadFile(filepath.Join(dir, applicationVRAMFile)); err == nil {
+		var saved struct {
+			MiB int `json:"mib"`
+		}
+		if json.Unmarshal(data, &saved) == nil && saved.MiB >= 0 && saved.MiB <= 1<<20 {
+			m.appVRAM = saved.MiB
+		}
+	}
 	return m, nil
 }
 
@@ -200,8 +210,18 @@ func (m *Manager) Restore(ctx context.Context) {
 func (m *Manager) SetApplicationVRAM(mib int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.appVRAM == mib {
+		return
+	}
 	m.appVRAM = mib
+	data, _ := json.Marshal(map[string]int{"mib": mib})
+	path := filepath.Join(m.stateDir, applicationVRAMFile)
+	if err := os.WriteFile(path+".tmp", data, 0600); err == nil {
+		_ = os.Rename(path+".tmp", path)
+	}
 }
+
+const applicationVRAMFile = "applications-gpu.json"
 
 func (m *Manager) reservedLocked() int {
 	total := m.appVRAM
