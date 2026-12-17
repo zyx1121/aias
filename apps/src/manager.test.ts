@@ -140,3 +140,47 @@ test("an app given the GPU that computes on CPU holds no GPU memory", async t =>
   await until(() => reports.at(-1) === 0);
   assert.equal(manager.gpuReservation(), 0);
 });
+
+test("idle GPU apps move to CPU when a model needs the room", async t => {
+  const state = mkdtempSync(join(process.cwd(), ".aias-manager-test-"));
+  const models: ModelState = {gpu: {memory_total_mib: 10240}, budget_mib: 8704, deployments: []};
+  const reports: number[] = []; const placements: boolean[] = [];
+  const engine: Engine = {
+    memoryBudget: async () => 65536, ensure: async () => {}, prepare: async () => {},
+    start: async (_recipe, secret, _signal, placement) => { placements.push(placement!.gpu); return {port: 12345, secret, active: 0, gpu: placement!.gpu}; },
+    stop: async () => {}, uninstall: async () => {}, ready: async (_id, runtime) => { Object.assign(runtime, runtime.gpu ? {device: "gpu"} : {device: "cpu", reason: "gpu-full"}); return true; },
+  };
+  const manager = new AppManager({state, engine, modelState: async () => models, hostMemory: () => ({total: 65536, free: 65536}), gpu: true, reportVRAM: async mib => { reports.push(mib); }});
+  t.after(async () => { await manager.close(); rmSync(state, {recursive: true, force: true}); });
+  await manager.restore();
+  await manager.start("magicprompt"); await until(() => manager.entries.get("magicprompt")?.phase === "ready");
+  assert.equal(manager.gpuReservation(), 1024);
+  await manager.exclusive(() => manager.yieldGPU());
+  assert.deepEqual(placements, [true, false]);
+  assert.equal(manager.entries.get("magicprompt")?.phase, "ready");
+  assert.equal(manager.list().find(app => app.id === "magicprompt")?.device_reason, "gpu-full");
+  assert.equal(reports.at(-1), 0);
+});
+
+test("an app killed for running out of memory starts again by itself", async t => {
+  const state = mkdtempSync(join(process.cwd(), ".aias-manager-test-"));
+  const models: ModelState = {gpu: {memory_total_mib: 10240}, budget_mib: 8704, deployments: []};
+  let starts = 0; let dead = false;
+  const engine: Engine = {
+    memoryBudget: async () => 65536, ensure: async () => {}, prepare: async () => {},
+    start: async (_recipe, secret, _signal, placement) => { starts++; dead = false; return {port: 12345, secret, active: 0, gpu: placement!.gpu}; },
+    stop: async () => {}, uninstall: async () => {},
+    ready: async () => { if (dead) throw Object.assign(new Error("gone"), {oom: true}); return true; },
+  };
+  const manager = new AppManager({state, engine, modelState: async () => models, hostMemory: () => ({total: 65536, free: 65536}), gpu: true});
+  t.after(async () => { await manager.close(); rmSync(state, {recursive: true, force: true}); });
+  await manager.restore();
+  await manager.start("magicprompt"); await until(() => manager.entries.get("magicprompt")?.phase === "ready");
+  dead = true;
+  await manager.reconcile();
+  assert.equal(starts, 2);
+  assert.equal(manager.entries.get("magicprompt")?.phase, "ready");
+  dead = true;
+  await manager.reconcile();
+  assert.equal(manager.entries.get("magicprompt")?.phase, "error");
+});

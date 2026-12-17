@@ -65,6 +65,8 @@ type Plan struct {
 	Disk     int      `json:"disk_mib"`
 	Evict    []string `json:"evict"`
 	Reason   string   `json:"reason,omitempty"`
+	// YieldApps asks the application gateway to move its idle GPU applications to CPU first.
+	YieldApps bool `json:"yield_apps,omitempty"`
 }
 
 type Driver interface {
@@ -86,9 +88,9 @@ type Manager struct {
 	gpu         GPU
 	gpuError    string
 	// GPU memory held by the store's applications, reported by the application gateway.
-	appVRAM int
-	resources   func() Resources
-	restoring   bool
+	appVRAM   int
+	resources func() Resources
+	restoring bool
 }
 
 func NewManager(dir string, driver Driver) (*Manager, error) {
@@ -260,7 +262,10 @@ func (m *Manager) planLocked(r Recipe, alias string) Plan {
 		}
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].LastUsed.Before(candidates[j].LastUsed) })
+	// Idle applications give the GPU back to a model: the gateway moves them to CPU on request.
+	yielded := 0
 	fits := func(freed int) bool {
+		freed += yielded
 		if !m.ramFitsLocked(r, p.Evict) {
 			return false
 		}
@@ -283,6 +288,29 @@ func (m *Manager) planLocked(r Recipe, alias string) Plan {
 		p.CanFit = true
 		return p
 	}
+	if m.planEvictions(&p, candidates, fits) {
+		return p
+	}
+	if m.appVRAM > 0 {
+		yielded = m.appVRAM
+		p.YieldApps = true
+		if fits(0) {
+			p.CanFit = true
+			p.Reason = "Idle applications move to CPU to make room."
+			return p
+		}
+		if m.planEvictions(&p, candidates, fits) {
+			return p
+		}
+		p.YieldApps = false
+	}
+	p.Evict = []string{}
+	p.Reason = "Not enough free inference memory. Models serving requests cannot be stopped."
+	return p
+}
+
+// planEvictions finds the fewest, oldest idle models whose memory makes the plan fit.
+func (m *Manager) planEvictions(p *Plan, candidates []Deployment, fits func(int) bool) bool {
 	// Fewest evictions, oldest first. A desktop rarely has more than eight loaded models.
 	if len(candidates) > 16 {
 		candidates = candidates[:16]
@@ -321,12 +349,10 @@ func (m *Manager) planLocked(r Recipe, alias string) Plan {
 			p.Evict = best
 			p.CanFit = true
 			p.Reason = "Stop the listed models to make room."
-			return p
+			return true
 		}
 	}
-	p.Evict = []string{}
-	p.Reason = "Not enough free inference memory. Models serving requests cannot be stopped."
-	return p
+	return false
 }
 
 func contains(xs []string, s string) bool {
