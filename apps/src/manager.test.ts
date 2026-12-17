@@ -217,12 +217,12 @@ test("an app moved to CPU for a model returns to the GPU when the model stops", 
   f.manager.running.get("magicprompt")!.active = 1;
   await f.manager.reconcile();
   assert.deepEqual(f.placements, [false]);
-  // A model the service is about to restore holds the memory too.
+  // A model whose start job has not placed it yet holds the memory too.
   f.manager.running.get("magicprompt")!.active = 0;
-  f.models.deployments.push({alias: "big", ram_mib: 1024, vram_mib: 8000, phase: "stopped", desired_running: true});
+  f.models.jobs = [{kind: "start", state: "running"}];
   await f.manager.reconcile();
   assert.deepEqual(f.placements, [false]);
-  f.models.deployments.length = 0;
+  f.models.jobs = [];
   await f.manager.reconcile();
   assert.deepEqual(f.placements, [false, true]);
   assert.equal(f.manager.list().find(app => app.id === "magicprompt")?.device, "gpu");
@@ -267,4 +267,15 @@ test("GPU apps take turns: a second app waits until the first has finished", asy
   assert.equal(admitted, true);
   (await second)();
   await assert.rejects(f.manager.gpuTurn("magicprompt", never, 50), /顯示卡忙碌中/);
+});
+
+test("apps that just yielded the GPU stay on CPU while the model starts", async t => {
+  const f = gpuFixture(t);
+  await f.manager.restore();
+  await f.manager.start("magicprompt"); await until(() => f.manager.entries.get("magicprompt")?.phase === "ready");
+  await f.manager.exclusive(() => f.manager.yieldGPU());
+  assert.deepEqual(f.placements, [true, false]);
+  // The model service has not marked the model starting yet: the memory looks free.
+  await f.manager.reconcile();
+  assert.deepEqual(f.placements, [true, false]);
 });

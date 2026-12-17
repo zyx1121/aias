@@ -7,7 +7,7 @@ import type { Engine, Placement, Runtime } from "./engine.js";
 
 export type Phase = "stopped" | "preparing" | "dependencies" | "downloading" | "loading" | "ready" | "stopping" | "error";
 export type Entry = {id: string; installed: boolean; desired: boolean; phase: Phase; error?: string; version?: string; finished?: number};
-export type ModelState = {gpu?: {backend?: string; shared_memory?: boolean; memory_total_mib?: number; memory_free_mib?: number}; gpu_error?: string; budget_mib?: number; deployments: {alias: string; ram_mib: number; vram_mib?: number; phase: string; desired_running?: boolean}[]};
+export type ModelState = {gpu?: {backend?: string; shared_memory?: boolean; memory_total_mib?: number; memory_free_mib?: number}; gpu_error?: string; budget_mib?: number; deployments: {alias: string; ram_mib: number; vram_mib?: number; phase: string}[]; jobs?: {kind: string; state: string}[]};
 export type Options = {state: string; engine: Engine; modelState: () => Promise<ModelState>; hostMemory?: () => {total: number; free: number};
   /** Applications may use the model service's NVIDIA GPU. An Intel GPU (shared memory) is never given to them. */ gpu?: boolean;
   /** Tell the model service how much GPU memory applications hold, so it plans around them. */ reportVRAM?: (mib: number) => Promise<void>};
@@ -27,6 +27,8 @@ export class AppManager {
   /** Why each running app was started on CPU, when the store chose CPU for it. */
   private placed = new Map<string, string | undefined>();
   private returnFailures = new Map<string, number>();
+  /** No app returns to the GPU before this time: a model is about to take the memory, or the model service just restarted. */
+  private holdReturns = 0;
   /** The app whose GPU requests run now. One GPU app computes at a time; the others wait in order. */
   private turn?: {id: string; active: number; idle?: ReturnType<typeof setTimeout>};
   private waiting: {id: string; admit: () => void}[] = [];
@@ -44,7 +46,7 @@ export class AppManager {
   }
   /** GPU memory held by running applications that were given the GPU and did not report computing on CPU. */
   gpuReservation(except?: string) { return [...this.running].filter(([id, runtime]) => id !== except && runtime.gpu && runtime.device !== "cpu").reduce((sum, [id]) => sum + vramFor(getRecipe(id)!), 0); }
-  private async reportVRAM() { await (this.options.reportVRAM?.(this.gpuReservation()) ?? Promise.resolve()).catch(error => console.error("Application GPU memory report failed:", error instanceof Error ? error.message : error)); }
+  private async reportVRAM() { await (this.options.reportVRAM?.(this.gpuReservation()) ?? Promise.resolve()).catch(error => { this.holdReturns = Date.now() + 3 * 60_000; console.error("Application GPU memory report failed:", error instanceof Error ? error.message : error); }); }
   /**
    * Give the GPU back to a model: restart each idle GPU application on CPU (reason gpu-full).
    * Runs inside exclusive(). An app serving a request keeps the GPU.
@@ -55,6 +57,8 @@ export class AppManager {
       if (!recipe || !runtime.gpu || runtime.device === "cpu" || runtime.active > 0 || this.entries.get(id)?.phase !== "ready") continue;
       await this.relaunch(recipe, {gpu: false, reason: "gpu-full"});
     }
+    // The model service marks the model starting only once its start job runs: until then its memory does not show.
+    this.holdReturns = Date.now() + 3 * 60_000;
     await this.reportVRAM();
   }
   /** Start a running app again in place, with the given placement. Runs inside exclusive(). */
@@ -79,15 +83,15 @@ export class AppManager {
    */
   async returnToGPU() {
     for (const [id, runtime] of [...this.running]) {
-      if (Date.now() - (this.returnFailures.get(id) ?? 0) < 10 * 60_000) continue;
+      if (Date.now() < this.holdReturns || Date.now() - (this.returnFailures.get(id) ?? 0) < 10 * 60_000) continue;
       // Not while an app computes on the GPU: its burst shows as used memory only for that moment.
       if (this.turn || runtime.gpu || this.placed.get(id) !== "gpu-full" || runtime.active > 0 || this.entries.get(id)?.phase !== "ready") continue;
       await this.exclusive(async () => {
         const recipe = getRecipe(id);
-        if (this.closing || !recipe || this.running.get(id) !== runtime || runtime.active > 0 || this.entries.get(id)?.phase !== "ready") return;
-        const state = await this.options.modelState();
-        // The model service is about to start models it restores: their memory does not show yet.
-        if (state.deployments.some(row => row.desired_running && row.phase === "stopped")) return;
+        if (this.closing || !recipe || Date.now() < this.holdReturns || this.running.get(id) !== runtime || runtime.active > 0 || this.entries.get(id)?.phase !== "ready") return;
+        const state = await this.options.modelState().catch(error => { this.holdReturns = Date.now() + 3 * 60_000; throw error; });
+        // A start or install job has not placed its model yet: its memory does not show.
+        if (state.jobs?.some(job => job.state === "running" && (job.kind === "start" || job.kind === "install"))) return;
         if (!(await this.placement(recipe, state)).gpu) return;
         console.error(`Application ${id} returns to the GPU.`);
         try {
