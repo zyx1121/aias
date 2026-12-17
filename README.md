@@ -6,7 +6,7 @@
 
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white)](server)
 [![Windows](https://img.shields.io/badge/Windows-11%20x64-0078D4?style=flat-square&logo=windows&logoColor=white)](installer)
-[![Release](https://img.shields.io/badge/release-0.4.0--dev.2-6B7280?style=flat-square)](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.2)
+[![Release](https://img.shields.io/badge/release-0.4.0--dev.3-6B7280?style=flat-square)](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.3)
 [![Private](https://img.shields.io/badge/repo-private-6B7280?style=flat-square)](#limits)
 
 **English** | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md)
@@ -15,7 +15,7 @@
 
 ```json
 GET /health
-{"backend":"go","ok":true,"version":"0.4.0-dev.2"}
+{"backend":"go","ok":true,"version":"0.4.0-dev.3"}
 ```
 
 AIAS turns an NVIDIA or Intel Windows PC into a local model host. You browse Hugging Face models, check the resource plan, and open a chat, image or audio workspace when the model is ready. The same models answer on authenticated HTTP endpoints and over MCP. Curated Spaces install as separate local applications with their own web interfaces.
@@ -30,7 +30,7 @@ AIAS turns an NVIDIA or Intel Windows PC into a local model host. You browse Hug
 
 ## Quick start
 
-Download `aias-0.4.0-dev.2-x64.msi` from [Releases](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.2) and run it as an administrator on Windows 11 x64 with a supported NVIDIA or Intel GPU. Open **AIAS** from the Start menu. The store opens at `http://127.0.0.1:11402`. Sign in with the development account `user` / `user`.
+Download `aias-0.4.0-dev.3-x64.msi` from [Releases](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.3) and run it as an administrator on Windows 11 x64 with a supported NVIDIA or Intel GPU. Open **AIAS** from the Start menu. The store opens at `http://127.0.0.1:11402`. Sign in with the development account `user` / `user`.
 
 [docs/install.md](docs/install.md) covers unattended installs, WSL, upgrades, removal and node settings.
 
@@ -54,7 +54,7 @@ Local MCP is at `http://127.0.0.1:11400/mcp`, with the tools `status`, `hardware
 | Setting | For | Default |
 |---------|-----|---------|
 | `AIAS_PUBLIC_DOMAIN` | the node hostname and its model subdomains | local access only |
-| `AIAS_IMAGE` | the service image, or an immutable `sha-<commit>` tag | `aias-server:0.4.0-dev.2` |
+| `AIAS_IMAGE` | the service image, or an immutable `sha-<commit>` tag | `aias-server:0.4.0-dev.3` |
 | `AIAS_ADMIN_USERNAME`, `AIAS_ADMIN_PASSWORD` | the first account | `user` / `user` |
 | `AIAS_CATALOG_SCAN` | `off` stops automatic catalog scans | on |
 
@@ -99,7 +99,7 @@ Facts for coding agents and LLM tools. The rules for changing the code are in [A
 - **Summary**: Windows MSI that turns an NVIDIA or Intel PC into a local model host. Go scheduler and API, Next.js store, Docker in WSL or native OpenVINO workers, curated Hugging Face recipes and Spaces.
 - **Type**: app
 - **Interfaces**: store at `http://127.0.0.1:11402`, Go API on `:11400`, OpenAI-compatible `/v1/*` with a Bearer key, MCP at `http://127.0.0.1:11400/mcp`, `/openapi.json`
-- **Install**: the MSI from https://github.com/zyx1121/aias/releases, or `msiexec /i aias-0.4.0-dev.2-x64.msi /qn /norestart` then `scripts/install.ps1`
+- **Install**: the MSI from https://github.com/zyx1121/aias/releases, or `msiexec /i aias-0.4.0-dev.3-x64.msi /qn /norestart` then `scripts/install.ps1`
 - **Run**: open AIAS from the Start menu
 - **Verify**: `GET /health` returns `{"backend":"go","ok":true}`. Dev: `cd server && go test -race ./... && go vet ./...`
 - **Config**: `/opt/aias/.env` in WSL (NVIDIA), `C:\ProgramData\aias\node.json` (Intel)

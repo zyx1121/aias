@@ -2,16 +2,34 @@
 
 ## Install
 
-Download `aias-0.4.0-dev.2-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.2). This development build is unsigned. It targets an administrator account on Windows 11 x64 with a supported NVIDIA or Intel GPU, a current Windows driver, and sufficient disk space for the selected recipes. WSL 2 is required for NVIDIA inference and for application containers on both GPU vendors.
+Download `aias-0.4.0-dev.3-x64.msi` from [GitHub Releases](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.3). This development build is unsigned. It targets an administrator account on Windows 11 x64 with a supported NVIDIA or Intel GPU, a current Windows driver, and sufficient disk space for the selected recipes. WSL 2 is required for NVIDIA inference and for application containers on both GPU vendors.
 
 Run the MSI. Its launcher requests elevation and inspects hardware, selects the matching inference runtime, and starts the Go service and static Next.js app. If WSL needs a restart, setup registers a continuation task for the installing user. Open **AIAS** from the Start menu to continue setup or open the local login page.
 
-The MSI contains the prebuilt service image, native Go executable, static web app, and Intel inference dependencies; it does not compile Go or Next.js on the target PC. Intel does not need Docker or WSL for inference. Docker engine images and model weights are installed only when a recipe is selected. The store URL is `http://127.0.0.1:11402`; the underlying Go model service remains on port 11400. The MSI also includes a signed Node.js runtime and the application image. The published v0.4.0-dev.2 MSI (799 MB) carries the CPU application image. Since #54 the application image carries CUDA (12.6 GB, 4.5 GB as `runtime-image.tar.gz`), past the 2 GB a file can have in an MSI cabinet, so an MSI built from main cannot carry it yet (#60). Until then the GPU image is loaded on NVIDIA hosts by hand. Intel applications use a dedicated `aias-applications` WSL distro; Intel model inference stays native.
+The MSI contains the prebuilt service image, native Go executable, static web app, and Intel inference dependencies; it does not compile Go or Next.js on the target PC. Intel does not need Docker or WSL for inference. Docker engine images and model weights are installed only when a recipe is selected. The store URL is `http://127.0.0.1:11402`; the underlying Go model service remains on port 11400. The MSI also includes a signed Node.js runtime and the CPU application image; NVIDIA hosts download the CUDA application image at setup (see below). Intel applications use a dedicated `aias-applications` WSL distro; Intel model inference stays native.
+
+### What the MSI contains
+
+| Part | In the MSI | Notes |
+|---|---|---|
+| Go service (`aias-server.exe`) and its Linux image (`server-image.tar.gz`) | Yes | |
+| Static web app, launcher, setup scripts | Yes | |
+| Signed Node.js runtime and the application gateway (`apps/dist`) | Yes | |
+| Native OpenVINO runtime for Intel inference | Yes | |
+| CPU application image (`apps/runtime-image.tar.gz`, tag `aias-apps:sha-<commit>-cpu`) | Yes | About 0.6 GB. Intel hosts use it. |
+| CUDA application image (tag `aias-apps:sha-<commit>`) | No: only its manifest, `apps/runtime-image-cuda.json` | About 4.5 GB compressed. NVIDIA hosts download it at setup. |
+| Inference engine images and model weights | No | Downloaded when a recipe is installed. |
+
+A file in an MSI cabinet must stay under 2 GB ([Windows Installer team](https://learn.microsoft.com/en-us/archive/blogs/windows_installer_team/what-are-the-upper-limits-of-the-cab-file-format)), so the CUDA image cannot ship inside the MSI. On an NVIDIA host, `scripts/install-apps.ps1` downloads the CUDA image from the release as parts under 2 GiB, checks each part against the SHA-256 in the manifest, and loads it into Docker in the `aias` distro. The parts go to `C:\ProgramData\aias\cache\cuda-image` and are deleted after loading. A failed download resumes when setup runs again.
+
+Without the download (offline, or a failed checksum) applications run on the CPU image, and setup prints a warning. Run `scripts/install-apps.ps1 -Distro aias` again to fetch the CUDA image later. An Intel host never downloads the CUDA image: its applications cannot use CUDA.
+
+`install-apps.ps1` rewrites only the keys it owns in `C:\ProgramData\aias\applications.json` (`port`, `domain`, `upstreamPort`, `state`, `root`, `distro`, `image`). It keeps the others (`writer`, `model`, `gpu`) and saves the previous file as `applications.json.bak`.
 
 For unattended installation, install the files and then provision under the Windows account that owns the WSL distro:
 
 ```powershell
-msiexec /i aias-0.4.0-dev.2-x64.msi /qn /norestart
+msiexec /i aias-0.4.0-dev.3-x64.msi /qn /norestart
 & "$env:ProgramFiles\AIAS Store\scripts\install.ps1"
 ```
 
@@ -26,7 +44,7 @@ For NVIDIA, set node configuration in `/opt/aias/.env` inside WSL. For Intel, se
 | Setting | Purpose | Default |
 |---|---|---|
 | `AIAS_PUBLIC_DOMAIN` | Allowed node hostname and single-label model subdomains | Local access only |
-| `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.4.0-dev.2` |
+| `AIAS_IMAGE` | Packaged service image, or an immutable `sha-<commit>` tag | `aias-server:0.4.0-dev.3` |
 | `AIAS_STATE` | Service state, account hash, session signing secret and inference key | `/state` |
 | `AIAS_HARDWARE_FILE` | Windows inventory, refreshed by `aias-hardware` | `/host/hardware.json` |
 | `AIAS_AUDIO_WORK` | Shared bounded audio decoding workspace | `/work` |

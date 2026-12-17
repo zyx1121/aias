@@ -28,7 +28,8 @@ export const recipeVersion = "2";
 /** GPU memory an app holds while it runs: its weights and the CUDA context. A made app computes nothing. */
 export const vramFor = (recipe: Recipe) => recipe.worker === "made" ? 0 : recipe.vram_mib ?? 1024;
 // v2: the environment gets the GPU builds of onnxruntime and torch, so installed apps prepare again.
-export const versionForRecipe = (recipe: Recipe) => recipe.original ? `original-v2:${createHash("sha256").update(JSON.stringify([recipe.revision, recipe.original])).digest("hex")}` : recipe.source !== undefined ? `made-v1:${createHash("sha256").update(recipe.source).digest("hex")}` : recipe.pipeline ? `pipeline-v1:${createHash("sha256").update(JSON.stringify(recipe.pipeline)).digest("hex")}` : recipeVersion;
+// An original's environment holds packages for one image variant: the CPU image prepares it again.
+export const versionForRecipe = (recipe: Recipe, cpuImage = false) => recipe.original ? `original-v2${cpuImage ? "-cpu" : ""}:${createHash("sha256").update(JSON.stringify([recipe.revision, recipe.original])).digest("hex")}` : recipe.source !== undefined ? `made-v1:${createHash("sha256").update(recipe.source).digest("hex")}` : recipe.pipeline ? `pipeline-v1:${createHash("sha256").update(JSON.stringify(recipe.pipeline)).digest("hex")}` : recipeVersion;
 
 // Applications made in the store live in the gateway state, one JSON file each.
 export const madeID = /^made-[a-f0-9]{8}$/;

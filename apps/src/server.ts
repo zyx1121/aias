@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DockerEngine, type Engine } from "./engine.js";
+import { cpuImage, DockerEngine, type Engine } from "./engine.js";
 import { AppManager, type ModelState, type Options } from "./manager.js";
 import { getRecipe, loadMade, madeID, removeMade, saveMade, type Recipe } from "./catalog.js";
 import { title, write, type Message, type Writer } from "./writer.js";
@@ -14,7 +14,7 @@ import { AppSessions, cookieValue, routeHost, sameOrigin } from "./security.js";
  * model: the chat model made apps call; with no url it is the store's own model. Its key is AIAS_MODEL_KEY,
  * the file at model.keyFile, or the store's inference key.
  */
-export type Config = {port: number; domain: string; upstreamPort: number; state: string; root: string; distro?: string; image: string; /** false keeps every application on CPU. By default an app gets the GPU when the model service runs on an NVIDIA GPU. */ gpu?: boolean;
+export type Config = {port: number; domain: string; upstreamPort: number; state: string; root: string; distro?: string; image: string; /** false keeps every application on CPU, as does the CPU image. By default an app gets the GPU when the model service runs on an NVIDIA GPU. */ gpu?: boolean;
   writer?: Omit<Writer, "key"> & {keyFile?: string}; model?: {name: string; url?: string; network?: string; extra?: Record<string, unknown>; keyFile?: string}};
 /** A key from the environment, else from a file only the service account can read. Read at use, so a rotated file needs no restart. */
 const secret = (variable: string, file?: string) => process.env[variable] || (file && existsSync(file) ? readFileSync(file, "utf8").trim() : "") || undefined;
@@ -102,7 +102,7 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
     const response = await control("applications/gpu", {method: "PUT", headers: {"content-type": "application/json"}, body: JSON.stringify({mib})});
     if (!response.ok) throw new Error(`model service answered ${response.status}`);
   };
-  const manager = new AppManager({state: config.state, engine: docker, modelState, hostMemory, gpu: config.gpu !== false, reportVRAM});
+  const manager = new AppManager({state: config.state, engine: docker, modelState, hostMemory, gpu: config.gpu !== false && !cpuImage(config.image), cpuImage: cpuImage(config.image), reportVRAM});
   let making: Promise<unknown> = Promise.resolve();
   async function make(prompt: string, id?: string): Promise<{id: string; title: string; reply: string; startError?: string}> {
     const writerKey = secret("AIAS_WRITER_KEY", config.writer?.keyFile);
@@ -202,7 +202,7 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
         if (!await authenticated(request)) { reply(response, 401, {error: {message: "請先登入。"}}); return; }
         const parts = url.pathname.split("/").filter(Boolean);
         const id = parts[3]; const action = parts[4];
-        if (parts.length === 3 && request.method === "GET") { reply(response, 200, {applications: manager.list(), version: "0.4.0-dev.2", revision}); return; }
+        if (parts.length === 3 && request.method === "GET") { reply(response, 200, {applications: manager.list(), version: "0.4.0-dev.3", revision}); return; }
         if (!id || !getRecipe(id) || parts.length !== 5 || request.method !== "POST") { reply(response, 404, {error: {message: "找不到這個操作。"}}); return; }
         const parsed = JSON.parse(await body(request) || "{}");
         if (Object.keys(parsed).length > 0) throw new Error("應用使用已驗證的預設設定。");

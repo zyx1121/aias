@@ -12,6 +12,7 @@ import inspect
 import json
 import os
 import runpy
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -53,13 +54,18 @@ def _models(cache: Path):
     return found
 
 
-# The image carries CUDA 12 and cuDNN 9 (from its CUDA build of torch). onnxruntime-gpu builds for
+# The CUDA image carries CUDA 12 and cuDNN 9 (from its CUDA build of torch). onnxruntime-gpu builds for
 # them from 1.19 to 1.26; 1.27 and later need CUDA 13, so those, like older ones, stay the CPU build.
-CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
+# The CPU image keeps every package as the Space pinned it and takes torch from the CPU index.
+VARIANT = os.environ.get("AIAS_IMAGE_VARIANT", "cuda")
+CUDA = VARIANT == "cuda"
+TORCH_INDEX = "https://download.pytorch.org/whl/cu128" if CUDA else "https://download.pytorch.org/whl/cpu"
 
 
 def gpu_package(line: str) -> str:
     """The GPU build of a pinned package, or the line unchanged: the validated versions stay."""
+    if not CUDA:
+        return line
     name, _, version = line.partition("==")
     key = name.lower().replace("_", "-")
     if key == "onnxruntime" and (1, 19) <= tuple(int(part) for part in version.split(".")[:2] if part.isdigit()) < (1, 27):
@@ -75,14 +81,20 @@ def prepare(data: Path):
     source = _source(data)
     snapshot_download(repo_id=SPEC["space"], repo_type="space", revision=SPEC["revision"], local_dir=str(source))
     venv = data / "venv"
+    # The environment's builds belong to one image variant (before the marker, only the CUDA image made
+    # environments). Another variant starts from an empty environment, not one with mixed builds.
+    marker = venv / "aias-variant"
+    if venv.exists() and (marker.read_text().strip() if marker.exists() else "cuda") != VARIANT:
+        shutil.rmtree(venv)
     if not (venv / "bin" / "python").exists():
         subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", str(venv)], check=True)
+        marker.write_text(VARIANT + "\n")
     # Large wheels unpack in temporary space: keep it on the app volume, not the container's small /tmp.
     temporary = data / "tmp"
     temporary.mkdir(exist_ok=True)
     os.environ["TMPDIR"] = str(temporary)
     pip = [str(venv / "bin" / "pip"), "install", "--no-cache-dir", "--disable-pip-version-check", "--progress-bar", "off",
-           "--extra-index-url", CUDA_INDEX]
+           "--extra-index-url", TORCH_INDEX]
     lock = SPEC.get("lock")
     if lock:
         # The exact set that passed validation, nothing resolved fresh.

@@ -95,17 +95,19 @@ jobs:
           cache-dependency-path: apps/package-lock.json
       - run: npm ci && npm run build
         working-directory: apps
-      - run: docker build -f apps/Dockerfile -t aias-apps:sha-$GITHUB_SHA .
+      # The MSI carries the CPU image. The CUDA image is too large for a runner and an MSI cabinet:
+      # scripts/package-application-images.sh builds it for a release.
+      - run: docker build -f apps/Dockerfile --build-arg VARIANT=cpu -t aias-apps:sha-$GITHUB_SHA-cpu .
       - run: pip install pillow==12.1.1
       - name: Exercise real Space inference, isolation, and cached restarts
-        run: python3 apps/test-image.py aias-apps:sha-$GITHUB_SHA
+        run: python3 apps/test-image.py aias-apps:sha-$GITHUB_SHA-cpu
       - name: Validate every promoted pipeline with real inference and cached restarts
-        run: node apps/dist/validate.js apps/catalog-validated.json "$RUNNER_TEMP/pipeline-validation.json" aias-apps:sha-$GITHUB_SHA --strict
+        run: node apps/dist/validate.js apps/catalog-validated.json "$RUNNER_TEMP/pipeline-validation.json" aias-apps:sha-$GITHUB_SHA-cpu --strict
       - name: Package the tested application runtime
         run: |
-          docker save aias-apps:sha-$GITHUB_SHA | gzip -1 > runtime-image.tar.gz
+          docker save aias-apps:sha-$GITHUB_SHA-cpu | gzip -1 > runtime-image.tar.gz
           sha256sum runtime-image.tar.gz > runtime-image.sha256
-          printf 'aias-apps:sha-%s\n' "$GITHUB_SHA" > runtime-image-tag.txt
+          printf 'aias-apps:sha-%s-cpu\n' "$GITHUB_SHA" > runtime-image-tag.txt
       - uses: actions/upload-artifact@v4
         with:
           name: application-image
@@ -118,8 +120,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: docker build -f server/Dockerfile --build-arg REVISION="$GITHUB_SHA" -t aias-server:0.4.0-dev.2 -t aias-server:sha-$GITHUB_SHA .
-      - run: docker run -d -e AIAS_CATALOG_SCAN=off --name aias-ci -p 127.0.0.1:11400:11400 aias-server:0.4.0-dev.2
+      - run: docker build -f server/Dockerfile --build-arg REVISION="$GITHUB_SHA" -t aias-server:0.4.0-dev.3 -t aias-server:sha-$GITHUB_SHA .
+      - run: docker run -d -e AIAS_CATALOG_SCAN=off --name aias-ci -p 127.0.0.1:11400:11400 aias-server:0.4.0-dev.3
       - name: Exercise the actual Go and Next.js image
         run: |
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11400/health && break; sleep 1; done
@@ -137,7 +139,7 @@ jobs:
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -e '.result.tools | map(.name) | index("generate_image") != null'
       - name: Package the exact tested image
         run: |
-          docker save aias-server:0.4.0-dev.2 aias-server:sha-$GITHUB_SHA | gzip -1 > server-image.tar.gz
+          docker save aias-server:0.4.0-dev.3 aias-server:sha-$GITHUB_SHA | gzip -1 > server-image.tar.gz
           sha256sum server-image.tar.gz > server-image.sha256
           printf 'aias-server:sha-%s\n' "$GITHUB_SHA" > server-image-tag.txt
       - uses: actions/upload-artifact@v4
@@ -213,7 +215,7 @@ jobs:
           dotnet tool install --global wix --version 6.0.2
           foreach ($dir in 'scripts','wsl','decoder','nemo','audio','image','openvino') { Copy-Item $dir installer/payload -Recurse }
           Copy-Item LICENSE installer/payload
-          ./installer/build.ps1
+          ./installer/build.ps1 -CpuOnly
       - name: Verify MSI install and removal without provisioning the CI machine
         shell: pwsh
         run: |
@@ -226,5 +228,5 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "Uninstall returned $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: aias-0.4.0-dev.2-msi
+          name: aias-0.4.0-dev.3-msi
           path: installer/Output/*.msi

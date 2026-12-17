@@ -4,7 +4,7 @@ import { inflateSync } from "node:zlib";
 import { safeRequirement, validLock, validOriginal, validSdkVersion } from "./original-spec.js";
 import { originalFingerprint, versionForRecipe, type Recipe } from "./catalog.js";
 import { picture, sound } from "./probe.js";
-import { failureLine } from "./engine.js";
+import { applicationImage, cpuImage, DockerEngine, failureLine } from "./engine.js";
 
 const lock = {packages: ["gradio==5.50.0", "gradio_imageslider==0.0.20"], models: {"models/briaai/RMBG-1.4": ["2ceba5a5efaf2c5f9a1b5e1ab6e4f3c8f6c1d2e3"]}};
 
@@ -35,6 +35,9 @@ test("a changed lock or revision installs again", () => {
   const other = {...recipe, original: {...recipe.original!, lock: {...lock, packages: ["gradio==5.50.1"]}}};
   assert.notEqual(versionForRecipe(recipe), versionForRecipe(other));
   assert.notEqual(versionForRecipe(recipe), versionForRecipe({...recipe, revision: "b".repeat(40)}));
+  // An environment prepared for the CUDA image is not reused by the CPU image, nor the other way.
+  assert.notEqual(versionForRecipe(recipe), versionForRecipe(recipe, true));
+  assert.match(versionForRecipe(recipe), /^original-v2:/);
   // Validation identity is the Space and its launch settings, not the lock it produced.
   assert.equal(originalFingerprint(recipe), originalFingerprint(other));
 });
@@ -53,4 +56,15 @@ test("a failure names the error, not the traceback", () => {
   const log = "Traceback (most recent call last):\n  File \"/app/x.py\", line 1\nModuleNotFoundError: No module named 'dill'\nTraceback:\n  File \"/usr/lib/subprocess.py\"\nsubprocess.CalledProcessError: Command returned 1.";
   assert.equal(failureLine(log), "ModuleNotFoundError: No module named 'dill'");
   assert.equal(failureLine("ERROR: Cannot install torch==2.11.0\nmore"), "ERROR: Cannot install torch==2.11.0");
+});
+
+test("the gateway takes the CUDA or the CPU image of a commit, and only the CPU image keeps apps off the GPU", () => {
+  const commit = "a".repeat(40);
+  for (const image of [`aias-apps:sha-${commit}`, `aias-apps:sha-${commit}-cpu`, "aias-apps:development"]) assert.equal(applicationImage.test(image), true, image);
+  for (const image of [`aias-apps:sha-${commit}-gpu`, `aias-apps:${commit}`, "aias-apps:latest", `ghcr.io/x/aias-apps:sha-${commit}`]) {
+    assert.equal(applicationImage.test(image), false, image);
+    assert.throws(() => new DockerEngine({root: "/nonexistent", image}), /Invalid application image tag/);
+  }
+  assert.equal(cpuImage(`aias-apps:sha-${commit}-cpu`), true);
+  assert.equal(cpuImage(`aias-apps:sha-${commit}`), false);
 });
