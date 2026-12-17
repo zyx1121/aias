@@ -20,9 +20,23 @@ The MSI contains the prebuilt service image, native Go executable, static web ap
 | CUDA application image (tag `aias-apps:sha-<commit>`) | No: only its manifest, `apps/runtime-image-cuda.json` | About 4.5 GB compressed. NVIDIA hosts download it at setup. |
 | Inference engine images and model weights | No | Downloaded when a recipe is installed. |
 
-A file in an MSI cabinet must stay under 2 GB ([Windows Installer team](https://learn.microsoft.com/en-us/archive/blogs/windows_installer_team/what-are-the-upper-limits-of-the-cab-file-format)), so the CUDA image cannot ship inside the MSI. On an NVIDIA host, `scripts/install-apps.ps1` downloads the CUDA image from the release as parts under 2 GiB, checks each part against the SHA-256 in the manifest, and loads it into Docker in the `aias` distro. The parts go to `C:\ProgramData\aias\cache\cuda-image` and are deleted after loading. A failed download resumes when setup runs again.
+A file in an MSI cabinet must stay under 2 GB ([Windows Installer team](https://learn.microsoft.com/en-us/archive/blogs/windows_installer_team/what-are-the-upper-limits-of-the-cab-file-format)), so the CUDA image cannot ship inside the MSI. On an NVIDIA host, setup runs `scripts/install-gpu-image.ps1`:
 
-Without the download (offline, or a failed checksum) applications run on the CPU image, and setup prints a warning. Run `scripts/install-apps.ps1 -Distro aias` again to fetch the CUDA image later. An Intel host never downloads the CUDA image: its applications cannot use CUDA.
+1. It reads the image tag and its release parts from `apps/runtime-image-cuda.json`. Each part is under 2 GiB and pinned by SHA-256.
+2. It checks for about 4 times the download size free on the cache drive.
+3. It downloads each part to `C:\ProgramData\aias\cache\cuda-image` with a progress bar, retrying 5 times, and checks its SHA-256.
+4. It loads the parts into Docker in the `aias` distro, then deletes them.
+
+A download that stops resumes from where it stopped the next time the script runs. A part with the wrong SHA-256 is deleted and downloaded again on the next run.
+
+Offline, setup still finishes: applications run on the CPU image, and setup prints the 2 commands to run later. To install the GPU image on a PC with no network, download the parts from the release page on another PC, copy them to `C:\ProgramData\aias\cache\cuda-image`, and run as administrator:
+
+```powershell
+& "$env:ProgramFiles\AIAS Store\scripts\install-gpu-image.ps1"
+& "$env:ProgramFiles\AIAS Store\scripts\install-apps.ps1"
+```
+
+An Intel host never downloads the CUDA image: its applications cannot use CUDA.
 
 `install-apps.ps1` rewrites only the keys it owns in `C:\ProgramData\aias\applications.json` (`port`, `domain`, `upstreamPort`, `state`, `root`, `distro`, `image`). It keeps the others (`writer`, `model`, `gpu`) and saves the previous file as `applications.json.bak`.
 
