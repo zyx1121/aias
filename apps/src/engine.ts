@@ -5,12 +5,14 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import type { Recipe } from "./catalog.js";
 
-export type Runtime = {port: number; secret: string; active: number};
+export type Runtime = {port: number; secret: string; active: number; gpu?: boolean; device?: "gpu" | "cpu"; reason?: string};
+/** Where an app computes. A CPU placement carries the reason the page shows. */
+export type Placement = {gpu: boolean; reason?: string};
 export interface Engine {
   memoryBudget(): Promise<number>;
   ensure(signal: AbortSignal): Promise<void>;
   prepare(recipe: Recipe, signal: AbortSignal): Promise<void>;
-  start(recipe: Recipe, secret: string, signal: AbortSignal): Promise<Runtime>;
+  start(recipe: Recipe, secret: string, signal: AbortSignal, placement?: Placement): Promise<Runtime>;
   stop(id: string): Promise<void>;
   uninstall(id: string): Promise<void>;
   ready(id: string, runtime: Runtime): Promise<boolean>;
@@ -119,12 +121,14 @@ export class DockerEngine implements Engine {
     }
     await this.command(["network", "create", "--internal", "--opt", "com.docker.network.bridge.gateway_mode_ipv4=isolated", "--opt", "com.docker.network.bridge.gateway_mode_ipv6=isolated", "--label", `${owner}=${id}`, name(id)], undefined, undefined, 30000);
   }
-  async start(recipe: Recipe, secret: string, signal: AbortSignal): Promise<Runtime> {
+  async start(recipe: Recipe, secret: string, signal: AbortSignal, placement: Placement = {gpu: false, reason: "no-gpu"}): Promise<Runtime> {
+    const gpu = placement.gpu;
+    const device = gpu ? ["--gpus", "all", "--env", "AIAS_GPU=1"] : ["--env", "AIAS_GPU=0", "--env", `AIAS_GPU_REASON=${placement.reason ?? "no-gpu"}`];
     await this.remove(recipe.id, "-door"); await this.remove(recipe.id); signal.throwIfAborted();
     // The application joins only its own internal network: no route out, no other application on it,
     // and no host address on the bridge (isolated gateway mode, Docker 28 or later).
     await this.network(recipe.id);
-    await this.command(["run", "--detach", "--name", name(recipe.id), ...this.limits(recipe), "--network", name(recipe.id), "--network-alias", "app", "--env", "AIAS_WORKER_SECRET", ...(recipe.worker === "original" ? ["--entrypoint", "/data/venv/bin/python", this.options.image, "/app/runtime.py"] : [this.options.image]), "serve", recipe.worker, "--data", "/data", "--port", "7860", ...this.specification(recipe)], signal, undefined, 20 * 60_000, {AIAS_WORKER_SECRET: secret});
+    await this.command(["run", "--detach", "--name", name(recipe.id), ...this.limits(recipe), "--network", name(recipe.id), "--network-alias", "app", ...device, "--env", "AIAS_WORKER_SECRET", ...(recipe.worker === "original" ? ["--entrypoint", "/data/venv/bin/python", this.options.image, "/app/runtime.py"] : [this.options.image]), "serve", recipe.worker, "--data", "/data", "--port", "7860", ...this.specification(recipe)], signal, undefined, 20 * 60_000, {AIAS_WORKER_SECRET: secret});
     // The door is the only container that reaches both the store and the application.
     const model = recipe.worker === "made" ? this.options.model : undefined;
     const environment: Record<string, string> = model ? {AIAS_MODEL_URL: model.url, AIAS_MODEL_NAME: model.name, AIAS_MODEL_KEY: await model.key(), AIAS_MODEL_EXTRA: JSON.stringify(model.extra ?? {})} : {};
@@ -136,12 +140,16 @@ export class DockerEngine implements Engine {
     const info = await this.inspect(name(recipe.id) + "-door");
     const port = Number(info?.NetworkSettings?.Ports?.["7860/tcp"]?.[0]?.HostPort);
     if (!Number.isInteger(port) || port < 1024) throw new Error("無法取得應用連線埠。");
-    return {port, secret, active: 0};
+    return {port, secret, active: 0, gpu};
   }
   async ready(id: string, runtime: Runtime) {
     try {
       const response = await fetch(`http://127.0.0.1:${runtime.port}/health`, {headers: {"x-aias-worker": runtime.secret}, signal: AbortSignal.timeout(2000)});
-      return response.ok && (await response.json() as {ready?: boolean}).ready === true;
+      if (!response.ok) return false;
+      const health = await response.json() as {ready?: boolean; device?: string; reason?: unknown};
+      // The app reports where it really computes: a lost GPU shows as CPU with its reason.
+      if (health.device === "gpu" || health.device === "cpu") Object.assign(runtime, {device: health.device, reason: health.device === "cpu" && typeof health.reason === "string" ? health.reason.slice(0, 40) : undefined});
+      return health.ready === true;
     } catch {
       const info = await this.inspect(name(id));
       if (!info?.State?.Running) {

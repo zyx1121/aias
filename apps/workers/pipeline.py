@@ -1,6 +1,8 @@
 """Shared local UI for statically discovered single-model Transformers Spaces."""
 import re
 
+import accelerator
+
 SPEC = {}
 TASKS = {"text-classification", "fill-mask", "question-answering", "image-classification", "text-generation", "summarization", "translation", "text2text-generation"}
 PATTERNS = ["*.json", "*.txt", "*.model", "*.spm"]
@@ -24,20 +26,21 @@ def create(data):
     from huggingface_hub import snapshot_download
     from transformers import AutoTokenizer, AutoModelForSeq2SeqLM, pipeline
     torch.set_num_threads(4)
+    device = "cuda" if accelerator.enabled() and torch.cuda.is_available() else "cpu"
     path = snapshot_download(SPEC["model"], revision=SPEC["revision"], allow_patterns=PATTERNS + (["model*.safetensors", "pytorch_model*.safetensors"] if SPEC["weights"] == "safetensors" else ["pytorch_model*.bin"]), ignore_patterns=["*/*"], local_files_only=True)
     task = SPEC["task"]
     generation = task in {"summarization", "translation", "text2text-generation"}
     if generation:
         tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True, trust_remote_code=False)
-        model = AutoModelForSeq2SeqLM.from_pretrained(path, local_files_only=True, trust_remote_code=False, use_safetensors=SPEC["weights"] == "safetensors", weights_only=True).eval()
+        model = AutoModelForSeq2SeqLM.from_pretrained(path, local_files_only=True, trust_remote_code=False, use_safetensors=SPEC["weights"] == "safetensors", weights_only=True).eval().to(device)
         def run(text):
             prompt = "summarize: " + text if task == "summarization" and model.config.model_type in {"t5", "mt5"} else text
-            inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=512)
+            inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=512).to(device)
             with torch.inference_mode():
                 output = model.generate(**inputs, max_new_tokens=96)
             return tokenizer.decode(output[0], skip_special_tokens=True)
     else:
-        runner = pipeline(task, model=path, device=-1, trust_remote_code=False, model_kwargs={"use_safetensors": SPEC["weights"] == "safetensors", "weights_only": True})
+        runner = pipeline(task, model=path, device=0 if device == "cuda" else -1, trust_remote_code=False, model_kwargs={"use_safetensors": SPEC["weights"] == "safetensors", "weights_only": True})
         def run(value):
             if task == "text-generation":
                 return runner(value, max_new_tokens=80, do_sample=False, return_full_text=False, pad_token_id=runner.tokenizer.eos_token_id)[0]["generated_text"]

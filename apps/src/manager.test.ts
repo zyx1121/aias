@@ -100,3 +100,26 @@ test("restart removes owned stale containers before accepting starts and preserv
   await restored.close();
   await assert.rejects(restored.start("anime-background"), /重新啟動/);
 });
+
+test("an app gets the GPU when it fits beside the models, else CPU with the reason, and its memory is reported", async t => {
+  const state = mkdtempSync(join(process.cwd(), ".aias-manager-test-"));
+  const models: ModelState = {gpu: {memory_total_mib: 10240}, budget_mib: 8704, deployments: [{alias: "qwen35", ram_mib: 8192, vram_mib: 4608, phase: "ready"}]};
+  const placements: Record<string, boolean> = {}; const reports: number[] = [];
+  const engine: Engine = {
+    memoryBudget: async () => 65536, ensure: async () => {}, prepare: async () => {},
+    start: async (recipe, secret, _signal, placement) => { placements[recipe.id] = placement!.gpu; return {port: 12345, secret, active: 0, gpu: placement!.gpu}; },
+    stop: async () => {}, uninstall: async () => {}, ready: async () => true,
+  };
+  const manager = new AppManager({state, engine, modelState: async () => models, hostMemory: () => ({total: 65536, free: 65536}), gpu: true, reportVRAM: async mib => { reports.push(mib); }});
+  t.after(async () => { await manager.close(); rmSync(state, {recursive: true, force: true}); });
+  await manager.restore();
+  await manager.start("magicprompt"); await until(() => manager.entries.get("magicprompt")?.phase === "ready");
+  assert.equal(placements.magicprompt, true);
+  assert.equal(reports.at(-1), 1024);
+  models.deployments[0]!.vram_mib = 7000;
+  await manager.start("anime-background"); await until(() => manager.entries.get("anime-background")?.phase === "ready");
+  assert.equal(placements["anime-background"], false);
+  assert.deepEqual(await manager.placement({...manager.list().find(app => app.id === "anime-background")!, source: undefined} as never), {gpu: false, reason: "gpu-full"});
+  await manager.stop("magicprompt");
+  assert.equal(reports.at(-1), 0);
+});

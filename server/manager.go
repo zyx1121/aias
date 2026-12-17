@@ -85,6 +85,8 @@ type Manager struct {
 	jobs        map[string]*Job
 	gpu         GPU
 	gpuError    string
+	// GPU memory held by the store's applications, reported by the application gateway.
+	appVRAM int
 	resources   func() Resources
 	restoring   bool
 }
@@ -191,8 +193,16 @@ func (m *Manager) Restore(ctx context.Context) {
 	}
 }
 
+// SetApplicationVRAM records the GPU memory the store's applications hold, so model
+// placement counts it as reserved instead of refusing it as another program's.
+func (m *Manager) SetApplicationVRAM(mib int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.appVRAM = mib
+}
+
 func (m *Manager) reservedLocked() int {
-	total := 0
+	total := m.appVRAM
 	for _, d := range m.deployments {
 		if holdsResources(d) {
 			r, _ := m.recipeByID(d.RecipeID)

@@ -292,3 +292,20 @@ func TestRestartStopsUnhealthySurvivorsBeforeAdmission(t *testing.T) {
 		t.Fatalf("unhealthy survivor was not reserved: %+v", p)
 	}
 }
+
+func TestApplicationVRAMIsReservedNotForeign(t *testing.T) {
+	m := testManager(t, &fakeDriver{})
+	// The store's applications hold 2.5 GiB that nvidia-smi reports as used.
+	m.mu.Lock()
+	m.gpu.Used, m.gpu.Free = 1024+2560, 10240-1024-2560
+	m.mu.Unlock()
+	p, _ := m.Plan("qwen35")
+	if p.Reason != "Other applications are using GPU memory. Release it and plan again." {
+		t.Fatalf("unreported application memory should block as foreign: %+v", p)
+	}
+	m.SetApplicationVRAM(2560)
+	p, _ = m.Plan("qwen35")
+	if !p.Fits || p.Reserved != 2560 {
+		t.Fatalf("reported application memory should be reserved: %+v", p)
+	}
+}

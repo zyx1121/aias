@@ -53,6 +53,22 @@ def _models(cache: Path):
     return found
 
 
+# The image carries CUDA 12 and cuDNN 9 (from its CUDA build of torch). onnxruntime-gpu uses
+# them from 1.19 on; an older onnxruntime stays the CPU build.
+CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
+
+
+def gpu_package(line: str) -> str:
+    """The GPU build of a pinned package, or the line unchanged: the validated versions stay."""
+    name, _, version = line.partition("==")
+    key = name.lower().replace("_", "-")
+    if key == "onnxruntime" and tuple(int(part) for part in version.split(".")[:2] if part.isdigit()) >= (1, 19):
+        return f"onnxruntime-gpu=={version}"
+    if key in ("torch", "torchvision", "torchaudio") and version.endswith("+cpu"):
+        return f"{name}=={version[:-4]}+cu128"
+    return line
+
+
 def prepare(data: Path):
     from huggingface_hub import snapshot_download
 
@@ -66,15 +82,15 @@ def prepare(data: Path):
     temporary.mkdir(exist_ok=True)
     os.environ["TMPDIR"] = str(temporary)
     pip = [str(venv / "bin" / "pip"), "install", "--no-cache-dir", "--disable-pip-version-check", "--progress-bar", "off",
-           "--extra-index-url", "https://download.pytorch.org/whl/cpu"]
+           "--extra-index-url", CUDA_INDEX]
     lock = SPEC.get("lock")
     if lock:
         # The exact set that passed validation, nothing resolved fresh.
         locked = data / "lock-packages.txt"
-        locked.write_text("\n".join(lock["packages"]) + "\n")
+        locked.write_text("\n".join(gpu_package(line) for line in lock["packages"]) + "\n")
         subprocess.run(pip + ["--no-deps", "-r", str(locked)], check=True)
     else:
-        # Keep the image's CPU build of torch: a requirement that needs another build fails here, not later.
+        # Keep the image's build of torch: a requirement that needs another build fails here, not later.
         import importlib.metadata as metadata
         constraints = data / "constraints.txt"
         constraints.write_text("\n".join(f"{name}=={metadata.version(name)}" for name in ("torch", "torchvision", "torchaudio") if _installed(name)) + "\n")
@@ -84,6 +100,12 @@ def prepare(data: Path):
         if requirements.exists():
             command += ["-r", str(requirements)]
         subprocess.run(command, check=True)
+        # A requirement on onnxruntime installs the CPU build: swap in the GPU build of the same version.
+        installed = subprocess.run([str(venv / "bin" / "pip"), "freeze", "--local", "--disable-pip-version-check"], check=True, capture_output=True, text=True).stdout.split()
+        swaps = [gpu_package(line) for line in installed if gpu_package(line) != line]
+        if swaps:
+            subprocess.run([str(venv / "bin" / "pip"), "uninstall", "--yes", "--disable-pip-version-check", *(line.split("==")[0] for line in installed if gpu_package(line) != line)], check=True)
+            subprocess.run(pip + ["--no-deps", *swaps], check=True)
     # Import the app once so it downloads what it needs. launch() ends the run.
     subprocess.run([str(venv / "bin" / "python"), __file__, "warm", "--data", str(data)], check=True, timeout=30 * 60, env={**os.environ, "AIAS_SPEC_APP": SPEC["app_file"]})
     frozen = subprocess.run([str(venv / "bin" / "pip"), "freeze", "--local", "--disable-pip-version-check"], check=True, capture_output=True, text=True).stdout.split()

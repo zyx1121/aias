@@ -17,6 +17,9 @@ COPY apps/NOTICE.md /app/NOTICE.md
 COPY apps/licenses/ /app/licenses/
 RUN mkdir /data && chown 1000:1000 /data
 USER 1000:1000
+# CUDA 12 and cuDNN 9 come with the CUDA build of torch. onnxruntime-gpu, in the image or in an
+# original Space's environment, finds them here. A host without an NVIDIA GPU runs the same image on CPU.
+ENV LD_LIBRARY_PATH=/usr/local/lib/python3.12/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.12/site-packages/nvidia/cuda_cupti/lib:/usr/local/lib/python3.12/site-packages/nvidia/cuda_nvrtc/lib:/usr/local/lib/python3.12/site-packages/nvidia/cuda_runtime/lib:/usr/local/lib/python3.12/site-packages/nvidia/cudnn/lib:/usr/local/lib/python3.12/site-packages/nvidia/cufft/lib:/usr/local/lib/python3.12/site-packages/nvidia/curand/lib:/usr/local/lib/python3.12/site-packages/nvidia/cusolver/lib:/usr/local/lib/python3.12/site-packages/nvidia/cusparse/lib:/usr/local/lib/python3.12/site-packages/nvidia/nvjitlink/lib
 ENV HOME=/data PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HF_HUB_DISABLE_TELEMETRY=1 GRADIO_ANALYTICS_ENABLED=False OMP_NUM_THREADS=4
 EXPOSE 7860
 ENTRYPOINT ["python", "/app/runtime.py"]

@@ -140,6 +140,16 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		data["domain"] = a.auth.Domain
 		data["version"] = version
 		jsonReply(w, 200, data)
+	case path == "applications/gpu" && r.Method == "PUT":
+		var body struct {
+			MiB int `json:"mib"`
+		}
+		if readJSON(w, r, &body) != nil || body.MiB < 0 || body.MiB > 1<<20 {
+			apiError(w, 400, errors.New("invalid application GPU memory"))
+			return
+		}
+		a.manager.SetApplicationVRAM(body.MiB)
+		jsonReply(w, 200, map[string]int{"mib": body.MiB})
 	case path == "hardware" && r.Method == "GET":
 		jsonReply(w, 200, a.hardware())
 	case path == "hub/scan":
