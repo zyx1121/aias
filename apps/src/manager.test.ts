@@ -123,3 +123,20 @@ test("an app gets the GPU when it fits beside the models, else CPU with the reas
   await manager.stop("magicprompt");
   assert.equal(reports.at(-1), 0);
 });
+
+test("an app given the GPU that computes on CPU holds no GPU memory", async t => {
+  const state = mkdtempSync(join(process.cwd(), ".aias-manager-test-"));
+  const models: ModelState = {gpu: {memory_total_mib: 10240}, budget_mib: 8704, deployments: []};
+  const reports: number[] = [];
+  const engine: Engine = {
+    memoryBudget: async () => 65536, ensure: async () => {}, prepare: async () => {},
+    start: async (_recipe, secret, _signal, placement) => ({port: 12345, secret, active: 0, gpu: placement!.gpu}),
+    stop: async () => {}, uninstall: async () => {}, ready: async (_id, runtime) => { Object.assign(runtime, {device: "cpu", reason: "app-chose-cpu"}); return true; },
+  };
+  const manager = new AppManager({state, engine, modelState: async () => models, hostMemory: () => ({total: 65536, free: 65536}), gpu: true, reportVRAM: async mib => { reports.push(mib); }});
+  t.after(async () => { await manager.close(); rmSync(state, {recursive: true, force: true}); });
+  await manager.restore();
+  await manager.start("magicprompt"); await until(() => manager.entries.get("magicprompt")?.phase === "ready");
+  await until(() => reports.at(-1) === 0);
+  assert.equal(manager.gpuReservation(), 0);
+});

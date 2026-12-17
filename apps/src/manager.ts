@@ -35,8 +35,8 @@ export class AppManager {
         ...(runtime?.device ? {device: runtime.device, ...(runtime.reason ? {device_reason: runtime.reason} : {})} : {})};
     });
   }
-  /** GPU memory held by running applications that were given the GPU. */
-  gpuReservation(except?: string) { return [...this.running].filter(([id, runtime]) => id !== except && runtime.gpu).reduce((sum, [id]) => sum + vramFor(getRecipe(id)!), 0); }
+  /** GPU memory held by running applications that were given the GPU and did not report computing on CPU. */
+  gpuReservation(except?: string) { return [...this.running].filter(([id, runtime]) => id !== except && runtime.gpu && runtime.device !== "cpu").reduce((sum, [id]) => sum + vramFor(getRecipe(id)!), 0); }
   private async reportVRAM() { await (this.options.reportVRAM?.(this.gpuReservation()) ?? Promise.resolve()).catch(error => console.error("Application GPU memory report failed:", error instanceof Error ? error.message : error)); }
   /** GPU when the host has one and the app's memory fits beside the models; otherwise CPU, with the reason. */
   async placement(recipe: Recipe): Promise<Placement> {
@@ -106,7 +106,7 @@ export class AppManager {
     await this.reportVRAM();
     const deadline = Date.now() + 5 * 60_000;
     while (Date.now() < deadline && !signal.aborted && !this.closing) {
-      if (await this.options.engine.ready(id, runtime)) { signal.throwIfAborted(); this.phase(id, "ready"); return; }
+      if (await this.options.engine.ready(id, runtime)) { signal.throwIfAborted(); this.phase(id, "ready"); await this.reportVRAM(); return; }
       await new Promise(resolve => setTimeout(resolve, 500));
     }
     signal.throwIfAborted(); throw new Error("載入應用逾時，請重試。");
