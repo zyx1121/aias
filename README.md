@@ -25,7 +25,7 @@ AIAS turns an NVIDIA or Intel Windows PC into a local model host. You browse Hug
 - **One MSI**: NVIDIA uses resumable WSL provisioning, Docker and CUDA containers. Intel uses a bundled OpenVINO runtime with direct Arc GPU access. Model runtimes download on demand.
 - **Hardware view**: CPU, GPU, NPU candidates, memory, disks, and the limits of the selected runtime.
 - **Model store**: chat, image and audio models from Hugging Face, with pinned revisions. A background scanner checks new candidates, and models that fit the hardware come first.
-- **Applications**: reviewed, pinned Space adaptations (MagicPrompt, Anime Remove Background), each in its own CPU container.
+- **Applications**: reviewed, pinned Space adaptations (MagicPrompt, Anime Remove Background), each in its own container, on the NVIDIA GPU when there is room and on CPU otherwise.
 - **Shared resources**: admission checks GPU, RAM, disk and pending work. Busy models are never evicted, and idle models stop only after you approve a plan.
 
 ## Quick start
@@ -68,7 +68,7 @@ flowchart LR
     Client[OpenAI-compatible client] --> Gateway[TLS gateway]
     Gateway --> Apps
     Apps --> Go[Go model API and scheduler]
-    Apps --> Spaces[CPU Space containers]
+    Apps --> Spaces[Space containers]
     Go --> Hub[Hugging Face recipe downloads]
     Go --> Docker[Docker inside WSL]
     Docker --> LLM[Ollama and vLLM]
@@ -111,8 +111,10 @@ Facts for coding agents and LLM tools. The rules for changing the code are in [A
 ```sh
 cd server && go test -race ./... && go vet ./...
 cd ../web && npm ci && npm run typecheck && npm test && npm run lint && npm run build
-cd .. && docker build -f server/Dockerfile -t aias-server:0.4.0-dev.2 .
+cd .. && docker build -f server/Dockerfile --build-arg REVISION="$(git rev-parse HEAD)" -t "aias-server:sha-$(git rev-parse HEAD)" .
 ```
+
+Build a deployed image from a clean checkout and always pass `REVISION`: without it `/health` reports `revision: development`.
 
 Cross-compile `launcher/` with `GOOS=windows GOARCH=amd64`. Put the tested image (`server-image.tar.gz`, `server-image.sha256`), the launcher, scripts, WSL config and worker sources in `installer/payload/`. Then run `installer/build.ps1` on Windows with WiX 6.0.2. [PLAN.md](PLAN.md) holds the release scope.
 
