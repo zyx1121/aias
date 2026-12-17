@@ -233,12 +233,17 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
           await manager.reportVRAM();
           const planResponse = await control("plan", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({recipe_id: recipe.id})});
           if (!planResponse.ok) throw new Error("無法計算模型資源。");
-          const plan = await planResponse.json() as {evict: string[]; yield_apps?: boolean; yield_mib?: number};
+          const plan = await planResponse.json() as {fits?: boolean; evict: string[]; yield_apps?: boolean; yield_mib?: number};
+          const starting = data.start !== false && deployment?.phase !== "ready";
+          const approved = Array.isArray(data.approve_evict) ? (data.approve_evict as unknown[]).filter((alias): alias is string => typeof alias === "string") : [];
+          // Refuse before any app moves to CPU: the model service would refuse this start anyway.
+          const unapproved = plan.fits ? [] : plan.evict.filter(alias => !approved.includes(alias));
+          if (starting && unapproved.length > 0) throw new Error(`啟動需要先停止 ${unapproved.join("、")}，請重新確認。`);
           // The model needs GPU memory idle applications hold: only as many as it needs move to CPU, the person does nothing.
           // The model service plans the start again without them. It stops only the models the person approved
           // (approve_evict, the list the dialog showed) and refuses when it would need any other.
-          if (plan.yield_apps && data.start !== false && deployment?.phase !== "ready") await manager.yieldGPU(plan.yield_mib || undefined);
-          if (data.start !== false && deployment?.phase !== "ready" && !await manager.memoryFits(recipe.ram_mib, alias, Array.isArray(data.approve_evict) ? plan.evict.filter(alias => (data.approve_evict as unknown[]).includes(alias)) : [], "model")) throw new Error("記憶體不足，請先停止其他應用。");
+          if (plan.yield_apps && starting) await manager.yieldGPU(plan.yield_mib || undefined);
+          if (starting && !await manager.memoryFits(recipe.ram_mib, alias, plan.evict, "model")) throw new Error("記憶體不足，請先停止其他應用。");
           await forward(request, response, config.upstreamPort, undefined, raw);
         });
         return;
