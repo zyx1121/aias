@@ -32,6 +32,8 @@ export class AppManager {
   /** The app whose GPU requests run now. One GPU app computes at a time; the others wait in order. */
   private turn?: {id: string; active: number; idle?: ReturnType<typeof setTimeout>};
   private waiting: {id: string; admit: () => void}[] = [];
+  /** When each app last had the GPU turn: the least recently used apps yield first. */
+  private lastGPU = new Map<string, number>();
   constructor(readonly options: Options) {
     mkdirSync(options.state, {recursive: true});
     const file = join(options.state, "applications.json");
@@ -48,18 +50,25 @@ export class AppManager {
   gpuReservation(except?: string) { return [...this.running].filter(([id, runtime]) => id !== except && runtime.gpu && runtime.device !== "cpu").reduce((sum, [id]) => sum + vramFor(getRecipe(id)!), 0); }
   private async reportVRAM() { await (this.options.reportVRAM?.(this.gpuReservation()) ?? Promise.resolve()).catch(error => { this.holdReturns = Date.now() + 3 * 60_000; console.error("Application GPU memory report failed:", error instanceof Error ? error.message : error); }); }
   /**
-   * Give the GPU back to a model: restart each idle GPU application on CPU (reason gpu-full).
-   * Runs inside exclusive(). An app serving a request keeps the GPU.
+   * Give the GPU back to a model: restart idle GPU applications on CPU (reason gpu-full), the least
+   * recently used first, until they free at least `need` MiB. Without `need`, every idle one moves.
+   * Runs inside exclusive(). An app serving a request keeps the GPU. Returns the MiB freed.
    */
-  async yieldGPU() {
-    for (const [id, runtime] of [...this.running]) {
-      const recipe = getRecipe(id);
-      if (!recipe || !runtime.gpu || runtime.device === "cpu" || runtime.active > 0 || this.entries.get(id)?.phase !== "ready") continue;
+  async yieldGPU(need = Infinity) {
+    const idle = [...this.running].filter(([id, runtime]) => getRecipe(id) && runtime.gpu && runtime.device !== "cpu" && runtime.active === 0 && this.entries.get(id)?.phase === "ready")
+      .sort(([a], [b]) => (this.lastGPU.get(a) ?? 0) - (this.lastGPU.get(b) ?? 0));
+    let freed = 0;
+    for (const [id, runtime] of idle) {
+      if (freed >= need) break;
+      if (this.running.get(id) !== runtime || runtime.active > 0) continue;
+      const recipe = getRecipe(id)!;
       await this.relaunch(recipe, {gpu: false, reason: "gpu-full"});
+      freed += vramFor(recipe);
     }
     // The model service marks the model starting only once its start job runs: until then its memory does not show.
     this.holdReturns = Date.now() + 3 * 60_000;
     await this.reportVRAM();
+    return freed;
   }
   /** Start a running app again in place, with the given placement. Runs inside exclusive(). */
   private async relaunch(recipe: Recipe, placement: Placement): Promise<boolean> {
@@ -125,6 +134,7 @@ export class AppManager {
     }
     if (!this.turn) this.turn = {id, active: 0};
     const turn = this.turn;
+    this.lastGPU.set(id, Date.now());
     clearTimeout(turn.idle); turn.active++;
     let released = false;
     return () => {

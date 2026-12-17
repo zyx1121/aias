@@ -65,8 +65,10 @@ type Plan struct {
 	Disk     int      `json:"disk_mib"`
 	Evict    []string `json:"evict"`
 	Reason   string   `json:"reason,omitempty"`
-	// YieldApps asks the application gateway to move its idle GPU applications to CPU first.
+	// YieldApps asks the application gateway to move idle GPU applications to CPU first,
+	// until they give back at least YieldMiB of GPU memory.
 	YieldApps bool `json:"yield_apps,omitempty"`
+	YieldMiB  int  `json:"yield_mib,omitempty"`
 }
 
 type Driver interface {
@@ -234,7 +236,10 @@ func (m *Manager) reservedLocked() int {
 	return total
 }
 
-func (m *Manager) planLocked(r Recipe, alias string) Plan {
+// planLocked decides where a model fits. With yield, idle applications may move to CPU
+// to make room; the application gateway does that before it asks for the start, so the
+// start itself plans without it and never counts on memory that was not given back.
+func (m *Manager) planLocked(r Recipe, alias string, yield bool) Plan {
 	p := Plan{Need: r.VRAM, Budget: m.gpu.Total - 1536, Reserved: m.reservedLocked(), RAM: r.RAM, Disk: r.Disk, Evict: []string{}}
 	if m.restoring {
 		p.Reason = "Restoring the node; retry when initialization finishes."
@@ -308,21 +313,37 @@ func (m *Manager) planLocked(r Recipe, alias string) Plan {
 		p.CanFit = true
 		return p
 	}
-	if m.planEvictions(&p, candidates, fits) {
-		return p
+	// The least GPU memory that must be given back, beyond what evicted models free.
+	shortfall := func(evicted int) int {
+		need := max(p.Reserved+p.Need-p.Budget, p.Need+512-m.gpu.Free) - evicted
+		return max(need, 0)
 	}
-	if m.appVRAM > 0 {
-		yielded = m.appVRAM
-		p.YieldApps = true
-		if fits(0) {
+	// Idle applications move to CPU before any model stops: an application keeps working
+	// on CPU and returns to the GPU by itself, while a stopped model stays stopped.
+	if yield && !m.gpu.Shared && m.appVRAM > 0 {
+		if need := shortfall(0); need <= m.appVRAM && fits(need) {
 			p.CanFit = true
+			p.YieldApps = true
+			p.YieldMiB = need
 			p.Reason = "Idle applications move to CPU to make room."
 			return p
 		}
+	}
+	if m.planEvictions(&p, candidates, fits) {
+		return p
+	}
+	if yield && !m.gpu.Shared && m.appVRAM > 0 {
+		yielded = m.appVRAM
 		if m.planEvictions(&p, candidates, fits) {
+			evicted := 0
+			for _, a := range p.Evict {
+				er, _ := m.recipeByID(m.deployments[a].RecipeID)
+				evicted += er.VRAM
+			}
+			p.YieldApps = true
+			p.YieldMiB = min(max(shortfall(evicted), 1), m.appVRAM)
 			return p
 		}
-		p.YieldApps = false
 	}
 	p.Evict = []string{}
 	p.Reason = "Not enough free inference memory. Models serving requests cannot be stopped."
@@ -391,7 +412,7 @@ func (m *Manager) Plan(id string) (Plan, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.planLocked(r, id), nil
+	return m.planLocked(r, id, true), nil
 }
 
 func (m *Manager) jobLocked(kind, alias string, work func(context.Context, *Job) error) *Job {
@@ -522,7 +543,7 @@ func (m *Manager) start(ctx context.Context, alias string, evict bool, j *Job) e
 	m.mu.Lock()
 	d := m.deployments[alias]
 	r, _ := m.recipeByID(d.RecipeID)
-	p := m.planLocked(r, alias)
+	p := m.planLocked(r, alias, false)
 	if !p.CanFit || (!p.Fits && !evict) {
 		j.Result = map[string]any{"refused": true, "plan": p}
 		m.mu.Unlock()
