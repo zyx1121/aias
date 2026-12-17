@@ -21,6 +21,7 @@ const cpuReasons: Record<string, string> = {
   "no-framework": "這個應用不用模型運算",
   "app-chose-cpu": "應用自己的程式指定用 CPU",
   "gpu-lost": "顯示卡暫時無法使用，重新啟動應用再試",
+  "no-gpu-build": "應用指定的套件版本沒有顯示卡版",
 };
 /** Where a running app computes, as the app itself reports it. Unknown until it runs. */
 export function deviceLabel(app: Pick<Application, "phase" | "device" | "device_reason">) {

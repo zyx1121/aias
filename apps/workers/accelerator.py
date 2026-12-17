@@ -23,8 +23,9 @@ NO_GPU = "no-gpu"              # The host has no NVIDIA GPU, or the store gave t
 NO_FRAMEWORK = "no-framework"  # The app computes with nothing that can use a GPU.
 APP_CHOSE_CPU = "app-chose-cpu"  # The app's own code places its model on CPU.
 GPU_LOST = "gpu-lost"          # The container has the device, but CUDA does not start.
+NO_GPU_BUILD = "no-gpu-build"  # The app pins a framework version with no build for the image's CUDA.
 
-_used = {"onnxruntime": set(), "torch": False}
+_used = {"onnxruntime": set(), "fallback": False}
 _seen = set()
 
 
@@ -38,15 +39,20 @@ def _patch_onnxruntime(module):
     original = module.InferenceSession.__init__
 
     def init(self, path_or_bytes, sess_options=None, providers=None, provider_options=None, **kwargs):
-        if providers is None and provider_options is None:
+        given = providers is None and provider_options is None
+        if given:
             providers = [("CUDAExecutionProvider", CUDA_OPTIONS), "CPUExecutionProvider"]
         original(self, path_or_bytes, sess_options, providers, provider_options, **kwargs)
-        _used["onnxruntime"].add(self.get_providers()[0])
+        used = self.get_providers()[0]
+        _used["onnxruntime"].add(used)
+        # The store asked for CUDA and onnxruntime fell back: the GPU, not the app, is the reason.
+        _used["fallback"] |= given and used != "CUDAExecutionProvider"
 
     module.InferenceSession.__init__ = init
 
 
-def _patch_transformers(module):
+def _patch_pipelines(module):
+    # transformers is a lazy module: patch the submodule that defines pipeline(), once it has run.
     if not enabled():
         return
     original = module.pipeline
@@ -60,11 +66,9 @@ def _patch_transformers(module):
         return original(*args, **kwargs)
 
     module.pipeline = pipeline
-    if hasattr(module, "pipelines"):
-        module.pipelines.pipeline = pipeline
 
 
-_PATCHES = {"onnxruntime": _patch_onnxruntime, "transformers": _patch_transformers}
+_PATCHES = {"onnxruntime": _patch_onnxruntime, "transformers.pipelines": _patch_pipelines}
 
 
 class _Finder(importlib.abc.MetaPathFinder):
@@ -109,9 +113,9 @@ def status() -> dict:
         # Sessions opened per request: the next one gets CUDA if the provider loads.
         if "CUDAExecutionProvider" in ort.get_available_providers():
             return {"device": "gpu"}
-        return {"device": "cpu", "reason": GPU_LOST}
+        return {"device": "cpu", "reason": GPU_LOST if ort.get_device() == "GPU" else NO_GPU_BUILD}
     if sessions:
-        return {"device": "cpu", "reason": APP_CHOSE_CPU}
+        return {"device": "cpu", "reason": GPU_LOST if _used["fallback"] else APP_CHOSE_CPU}
     if torch is not None:
         return {"device": "cpu", "reason": APP_CHOSE_CPU if cuda else GPU_LOST}
     return {"device": "cpu", "reason": NO_FRAMEWORK}

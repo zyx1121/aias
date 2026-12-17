@@ -53,8 +53,8 @@ def _models(cache: Path):
     return found
 
 
-# The image carries CUDA 12 and cuDNN 9 (from its CUDA build of torch). onnxruntime-gpu uses
-# them from 1.19 on; an older onnxruntime stays the CPU build.
+# The image carries CUDA 12 and cuDNN 9 (from its CUDA build of torch). onnxruntime-gpu builds for
+# them from 1.19 to 1.26; 1.27 and later need CUDA 13, so those, like older ones, stay the CPU build.
 CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
 
 
@@ -62,7 +62,7 @@ def gpu_package(line: str) -> str:
     """The GPU build of a pinned package, or the line unchanged: the validated versions stay."""
     name, _, version = line.partition("==")
     key = name.lower().replace("_", "-")
-    if key == "onnxruntime" and tuple(int(part) for part in version.split(".")[:2] if part.isdigit()) >= (1, 19):
+    if key == "onnxruntime" and (1, 19) <= tuple(int(part) for part in version.split(".")[:2] if part.isdigit()) < (1, 27):
         return f"onnxruntime-gpu=={version}"
     if key in ("torch", "torchvision", "torchaudio") and version.endswith("+cpu"):
         return f"{name}=={version[:-4]}+cu128"
