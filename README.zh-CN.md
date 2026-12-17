@@ -27,7 +27,7 @@ AIAS 把一台 NVIDIA 或 Intel 的 Windows 电脑变成本机模型主机。你
 - **一个 MSI**：NVIDIA 使用可续传的 WSL 部署、Docker 与 CUDA 容器。Intel 使用内置的 OpenVINO 运行环境，直接访问 Arc GPU。模型运行环境需要时才下载。
 - **硬件视图**：CPU、GPU、NPU 候选、内存、磁盘，以及所选运行环境的限制。
 - **模型商店**：来自 Hugging Face 的对话、图片与音频模型，revision 均已固定。后台扫描器会检查新的候选，符合硬件的模型排在前面。
-- **应用程序**：审查过、版本固定的 Space 改编版(MagicPrompt、Anime Remove Background)，各自运行在 CPU 容器里。
+- **应用程序**：审查过、版本固定的 Space 改编版(MagicPrompt、Anime Remove Background)，各自运行在自己的容器里，NVIDIA 显卡有空间就用显卡，否则用 CPU。
 - **共享资源**：准入检查 GPU、RAM、磁盘与待处理任务。忙碌中的模型不会被移除，闲置模型要你批准计划后才会停止。
 
 ## 快速开始
@@ -70,7 +70,7 @@ flowchart LR
     Client[OpenAI-compatible client] --> Gateway[TLS gateway]
     Gateway --> Apps
     Apps --> Go[Go model API and scheduler]
-    Apps --> Spaces[CPU Space containers]
+    Apps --> Spaces[Space containers]
     Go --> Hub[Hugging Face recipe downloads]
     Go --> Docker[Docker inside WSL]
     Docker --> LLM[Ollama and vLLM]

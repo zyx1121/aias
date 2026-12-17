@@ -168,3 +168,21 @@ The shared runtime covers generated text, six text/emotion classifiers, and summ
 Real container tests exposed and fixed Linux Docker stdin handling for worker credentials and conflicting Transformers offline parameters. Worker secrets now pass through the child environment, including WSLENV on Windows, without secret values in command arguments. Inference remains offline after pinned weight download.
 
 Sandbox web typecheck, 18 tests, lint, and static export passed. Seven gateway/lifecycle tests and four source-inspector tests passed. Safari confirmed the login form is centered in the viewport with a single login heading. Installed applications share the Models list, ready services appear first, and start/stop/open controls are available in both views. The additional Hub section is titled 尚未驗證或支援.
+
+## 0.4.0-dev.2 applications on the NVIDIA GPU (#53 to #57)
+
+The application image now carries torch 2.8.0+cu128 and onnxruntime-gpu 1.26.0: 12.6 GB, and 4,498,201,793 bytes as `docker save | gzip -1` (the CPU image was 558,189,831). CI is disabled, so the `application-image` and `installer` jobs did not run on this image. Furnace ran the store's validator with the GPU instead (`AIAS_TEST_GPU=1 node dist/validate.js`), two rounds of real inference per app.
+
+On furnace (RTX 3080), 12 of the 13 store apps ran on the GPU: MagicPrompt, Anime Remove Background, the 8 pipeline adaptations, the Image Upscaling Playground original (onnxruntime 1.20 swapped to onnxruntime-gpu 1.20.0) and the CPU-only Zero-Shot original (its pipeline moved to device 0). Image to Line Drawings stays on CPU with `app-chose-cpu`, because its own code pins the model there. Made apps stay on CPU with `no-framework`.
+
+| Picture, upscaler modelx2 | CPU, 4 GiB limit | GPU |
+| --- | --- | --- |
+| 12 MP, `upscale()` | 9.01 s | 4.49 s |
+| 24.5 MP, through the public gateway | about 180 s, thrashing at the memory limit | 23.7 s, 22.3 s |
+
+Of the 24.5 MP run, inference is about 6 s; the rest is upload, decoding and encoding the 98 MP result. Peak VRAM was 9,935 MiB with qwen35 loaded: Windows paged qwen35 out for the burst instead of failing, and 3 chats right after took 0.89, 0.27 and 0.30 s. modelx4 at 24.5 MP passed 4 GiB of RAM in 17 s, and the gateway restarted the container the kernel killed. A 31 MP picture is refused in 0.1 s.
+
+Deploying #56 recreated the model service, which then treated the apps' VRAM as a foreign program's and did not restore qwen35 for about 5 minutes. #57 saves the last report as `applications-gpu.json` and loads it before restore.
+
+Intel path, checked without the Intel laptop (it is off the tailnet): the model service reports the Arc GPU with `shared_memory`, so placement gives every app `no-gpu` and never passes `--gpus`. The dev.1 Go service on the laptop has no `PUT /api/v1/applications/gpu`; the gateway logs the failed report and goes on. On furnace, the new image run with `AIAS_GPU=0` and no GPU device reported `torch.cuda.is_available()` false and computed with torch on CPU. Original Spaces prepared on Intel still install the CUDA builds of torch and onnxruntime and use them on CPU. The image has not run on the Intel laptop itself, and no MSI carries it (#60).
+
