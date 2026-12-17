@@ -101,7 +101,7 @@ function Row({item, appActions, endpoint, onError, onUse, onPreview, onModelActi
     title = d.title; state = phaseLabels[d.phase] ?? d.phase; busyState = ["installing", "starting", "stopping"].includes(d.phase);
     detail = [kind, mib(d.engine === "openvino" ? d.ram_mib : d.vram_mib), d.active_requests ? `${d.active_requests} 個請求` : ""].filter(Boolean).join("，");
     failure = d.error ?? "";
-    if (d.ready) address = <div className="flex items-center gap-1"><code className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={endpoint(d.alias)}>{endpoint(d.alias)}</code><CopyButton variant="ghost" size="icon-sm" label={`複製 ${d.title} endpoint`} value={() => endpoint(d.alias)} onError={onError} /></div>;
+    if (d.ready) address = <div className="flex items-center gap-1"><code className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={endpoint(d.alias)}>{endpoint(d.alias)}</code><CopyButton variant="ghost" size="icon-sm" className="pointer-coarse:-my-1.5 pointer-coarse:size-10" label={`複製 ${d.title} endpoint`} value={() => endpoint(d.alias)} onError={onError} /></div>;
     actions = d.ready || d.phase === "unhealthy" ? <>
       {d.ready && <CopyButton variant="ghost" size="sm" label={`複製 ${d.title} 測試指令`} icon={<Terminal />} value={() => api<{ key: string }>("api-key").then(({ key }) => inferenceCommand(d, endpoint(d.alias), key, /Windows/i.test(navigator.userAgent) ? "powershell" : "posix"))} onError={onError}>測試指令</CopyButton>}
       <Button size="sm" variant="outline" disabled={appActions.busy || d.active_requests > 0} onClick={() => onModelAction(() => post(`deployments/${d.alias}/stop`))}><Square />停止</Button>
@@ -113,7 +113,7 @@ function Row({item, appActions, endpoint, onError, onUse, onPreview, onModelActi
     failure = app.error ?? "";
     detail = [kind, app.made ? "你做的" : "", deviceLabel(app), mib(app.ram_mib)].filter(Boolean).join("，");
     actions = <>
-      {(app.installed || app.phase === "error") && !busyState && app.phase !== "ready" && <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={`移除 ${app.title}`} onClick={() => setRemoving(true)}><Trash2 /></Button>}
+      {(app.installed || app.phase === "error") && !busyState && app.phase !== "ready" && <Button variant="ghost" size="icon-sm" className="pointer-coarse:-my-1.5 pointer-coarse:size-10" disabled={busy} aria-label={`移除 ${app.title}`} onClick={() => setRemoving(true)}><Trash2 /></Button>}
       {app.made && onEdit && !busyState && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onEdit(app.id)}>修改</Button>}
       {app.phase === "ready" ? <><Button size="sm" variant="outline" aria-label={`停止 ${app.title}`} disabled={busy || app.active_requests > 0} onClick={() => onStop(app.id)}><Square />停止</Button><a href={applicationPage(app.id)} target="_blank" rel="noopener noreferrer" className={buttonVariants({size: "sm"})}>開啟<ArrowUpRight /></a></>
         : busyState ? <Button size="sm" variant="outline" disabled={busy || app.phase === "stopping"} onClick={() => onStop(app.id)}>取消</Button>
@@ -129,6 +129,6 @@ function Row({item, appActions, endpoint, onError, onUse, onPreview, onModelActi
     {failure && <p className="break-words text-xs text-muted-foreground">{failure}</p>}
     {address}
     <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2"><p className="min-w-0 text-xs text-muted-foreground">{detail}</p><div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div></div>
-    {item.kind === "application" && <Dialog open={removing} onOpenChange={setRemoving}><DialogContent><DialogHeader><DialogTitle>移除 {title}</DialogTitle><DialogDescription>會刪除這個應用的模型快取與暫存輸出。之後可以重新安裝。</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setRemoving(false)}>取消</Button><Button disabled={appActions.busy} onClick={() => void appActions.onUninstall(item.id).then(() => setRemoving(false)).catch(() => {})}>移除</Button></DialogFooter></DialogContent></Dialog>}
+    {item.kind === "application" && <Dialog open={removing} onOpenChange={setRemoving}><DialogContent><DialogHeader><DialogTitle>移除 {title}</DialogTitle><DialogDescription>會刪除模型快取與暫存輸出。</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setRemoving(false)}>取消</Button><Button disabled={appActions.busy} onClick={() => void appActions.onUninstall(item.id).then(() => setRemoving(false)).catch(() => {})}>移除</Button></DialogFooter></DialogContent></Dialog>}
   </div>;
 }
