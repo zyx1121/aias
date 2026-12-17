@@ -142,13 +142,18 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		jsonReply(w, 200, data)
 	case path == "applications/gpu" && r.Method == "PUT":
 		var body struct {
-			MiB int `json:"mib"`
+			MiB  int  `json:"mib"`
+			Idle *int `json:"idle_mib"`
 		}
-		if readJSON(w, r, &body) != nil || body.MiB < 0 || body.MiB > 1<<20 {
+		if readJSON(w, r, &body) != nil || body.MiB < 0 || body.MiB > 1<<20 || body.Idle != nil && (*body.Idle < 0 || *body.Idle > body.MiB) {
 			apiError(w, 400, errors.New("invalid application GPU memory"))
 			return
 		}
-		a.manager.SetApplicationVRAM(body.MiB)
+		idle := -1
+		if body.Idle != nil {
+			idle = *body.Idle
+		}
+		a.manager.SetApplicationVRAM(body.MiB, idle)
 		jsonReply(w, 200, map[string]int{"mib": body.MiB})
 	case path == "hardware" && r.Method == "GET":
 		jsonReply(w, 200, a.hardware())
@@ -179,7 +184,8 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Recipe string `json:"recipe_id"`
 			Start  bool   `json:"start"`
-			Evict  bool   `json:"evict"`
+			// The evict list of the plan the person approved: the start stops no other model.
+			Evict []string `json:"approve_evict"`
 		}
 		if readJSON(w, r, &body) != nil {
 			apiError(w, 400, errors.New("invalid install request"))
@@ -198,7 +204,7 @@ func (a *App) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var body struct {
-			Evict bool `json:"evict"`
+			Evict []string `json:"approve_evict"`
 		}
 		if readJSON(w, r, &body) != nil {
 			apiError(w, 400, errors.New("invalid operation"))

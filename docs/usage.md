@@ -22,6 +22,6 @@ curl https://qwen35.nvidia.aias.zyx.tw/v1/chat/completions \
 | `GET /v1/jobs/{id}` | Job progress and result |
 | `GET /v1/files/{name}` | Authenticated generated output, up to 24 hours and 1 GiB total |
 
-Local MCP remains at `http://127.0.0.1:11400/mcp`. Its v0.2 tools use `recipe_id`: `status`, `hardware`, `model_list`, `model_pull`, `model_up`, `model_down`, `job_status`, `generate_image`, and `generate_audio`. `model_up` accepts `dry_run` and explicit `evict=true`. The public gateway blocks MCP.
+Local MCP remains at `http://127.0.0.1:11400/mcp`. Its v0.2 tools use `recipe_id`: `status`, `hardware`, `model_list`, `model_pull`, `model_up`, `model_down`, `job_status`, `generate_image`, and `generate_audio`. `model_up` accepts `dry_run` and `approve_evict`, the list of models it may stop (normally the evict list of the dry run). The start plans again and refuses when it would stop any model not in that list. The public gateway blocks MCP.
 
 The v0.2 Go API replaces the legacy Python tool arguments. URL-based audio download and combined transcript/diarization alignment from v0.1 have not been ported; use the upload workspaces or multipart API for the available audio operations. The [legacy reference](legacy-v0.1.md) describes the previous version.

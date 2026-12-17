@@ -97,9 +97,9 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
   const model = config.model ? {url: config.model.url ?? "http://aias-mcp-1:11400/v1/chat/completions", name: config.model.name, network: config.model.url ? config.model.network : config.model.network ?? "aias_default", extra: config.model.extra, key: inferenceKey} : undefined;
   loadMade(config.state);
   const docker = engine ?? new DockerEngine({root: config.root, distro: config.distro, image: config.image, model});
-  const reportVRAM = async (mib: number) => {
+  const reportVRAM = async (mib: number, idle: number) => {
     await modelState();
-    const response = await control("applications/gpu", {method: "PUT", headers: {"content-type": "application/json"}, body: JSON.stringify({mib})});
+    const response = await control("applications/gpu", {method: "PUT", headers: {"content-type": "application/json"}, body: JSON.stringify({mib, idle_mib: idle})});
     if (!response.ok) throw new Error(`model service answered ${response.status}`);
   };
   const manager = new AppManager({state: config.state, engine: docker, modelState, hostMemory, gpu: config.gpu !== false && !cpuImage(config.image), cpuImage: cpuImage(config.image), reportVRAM});
@@ -229,17 +229,22 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
           const deployment = state.deployments.find(row => row.alias === alias) as (ModelState["deployments"][number] & {recipe_id?: string}) | undefined;
           const recipe = rows.recipes.find(row => row.id === (data.recipe_id ?? deployment?.recipe_id));
           if (!recipe) throw new Error("找不到模型配方。");
+          // Which apps are idle changes with every request: the plan must count only what can move now.
+          await manager.reportVRAM();
           const planResponse = await control("plan", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({recipe_id: recipe.id})});
           if (!planResponse.ok) throw new Error("無法計算模型資源。");
           const plan = await planResponse.json() as {evict: string[]; yield_apps?: boolean; yield_mib?: number};
           // The model needs GPU memory idle applications hold: only as many as it needs move to CPU, the person does nothing.
-          // The model service plans the start again without them, so a shortfall stops a model or refuses instead.
+          // The model service plans the start again without them. It stops only the models the person approved
+          // (approve_evict, the list the dialog showed) and refuses when it would need any other.
           if (plan.yield_apps && data.start !== false && deployment?.phase !== "ready") await manager.yieldGPU(plan.yield_mib || undefined);
-          if (data.start !== false && deployment?.phase !== "ready" && !await manager.memoryFits(recipe.ram_mib, alias, data.evict === true ? plan.evict : [], "model")) throw new Error("記憶體不足，請先停止其他應用。");
+          if (data.start !== false && deployment?.phase !== "ready" && !await manager.memoryFits(recipe.ram_mib, alias, Array.isArray(data.approve_evict) ? plan.evict.filter(alias => (data.approve_evict as unknown[]).includes(alias)) : [], "model")) throw new Error("記憶體不足，請先停止其他應用。");
           await forward(request, response, config.upstreamPort, undefined, raw);
         });
         return;
       }
+      // The dialog's plan counts only the GPU memory idle apps can give back: send the current figure first.
+      if (route.kind === "store" && request.method === "POST" && url.pathname === "/api/v1/plan" && manager.gpuReservation() > 0 && await authenticated(request)) await manager.reportVRAM();
       await forward(request, response, config.upstreamPort);
     } catch (error) {
       if (!response.headersSent) reply(response, 409, {error: {message: error instanceof Error ? error.message : "操作失敗，請重試。"}});

@@ -33,7 +33,7 @@ func mcpTools() []map[string]any {
 		{"model_list", "Reviewed model recipes and installed deployments.", object(map[string]any{})},
 		{"hardware", "Windows inventory and live runtime resource limits.", object(map[string]any{})},
 		{"model_pull", "Install a reviewed model recipe by recipe_id. Poll job_status.", object(map[string]any{"recipe_id": str}, "recipe_id")},
-		{"model_up", "Start an installed recipe. dry_run returns its plan. evict=true explicitly permits the proposed evictions.", object(map[string]any{"recipe_id": str, "dry_run": boolean, "evict": boolean}, "recipe_id")},
+		{"model_up", "Start an installed recipe. dry_run returns its plan. approve_evict lists the models you permit it to stop, normally the plan's evict list; the start refuses when it would stop any other.", object(map[string]any{"recipe_id": str, "dry_run": boolean, "approve_evict": map[string]any{"type": "array", "items": str}}, "recipe_id")},
 		{"model_down", "Stop one idle deployment. Serving requests prevents stopping.", object(map[string]any{"recipe_id": str}, "recipe_id")},
 		{"job_status", "Read an asynchronous operation or generated output.", object(map[string]any{"job_id": str}, "job_id")},
 		{"generate_image", "Generate an image using an already running image model.", object(map[string]any{"model": str, "prompt": str, "image": str, "seed": map[string]string{"type": "integer"}}, "model", "prompt")},
@@ -107,14 +107,21 @@ func (a *App) callTool(r *http.Request, name string, args map[string]any) (any, 
 	case "hardware":
 		return a.hardware(), nil
 	case "model_pull":
-		return a.manager.Install(id, false, false)
+		return a.manager.Install(id, false, nil)
 	case "model_up":
 		a.manager.Refresh(r.Context())
 		if dry, _ := args["dry_run"].(bool); dry {
 			return a.manager.Plan(id)
 		}
-		evict, _ := args["evict"].(bool)
-		return a.manager.Start(id, evict)
+		var approved []string
+		if list, ok := args["approve_evict"].([]any); ok {
+			for _, item := range list {
+				if alias, ok := item.(string); ok {
+					approved = append(approved, alias)
+				}
+			}
+		}
+		return a.manager.Start(id, approved)
 	case "model_down":
 		return a.manager.Stop(id)
 	case "job_status":
