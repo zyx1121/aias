@@ -11,7 +11,7 @@ export type ModelState = {gpu?: {backend?: string; shared_memory?: boolean; memo
 export type Options = {state: string; engine: Engine; modelState: () => Promise<ModelState>; hostMemory?: () => {total: number; free: number};
   /** Applications may use the model service's NVIDIA GPU. An Intel GPU (shared memory) is never given to them. */ gpu?: boolean;
   /** The gateway runs the CPU application image: installed originals keep packages for that image only. */ cpuImage?: boolean;
-  /** Tell the model service how much GPU memory applications hold, so it plans around them. */ reportVRAM?: (mib: number) => Promise<void>};
+  /** Tell the model service how much GPU memory applications hold (mib) and how much of it idle, ready ones could give back now (idle), so it plans around them. */ reportVRAM?: (mib: number, idle: number) => Promise<void>};
 const mib = 1024 * 1024;
 const activePhases = new Set<Phase>(["preparing", "dependencies", "downloading", "loading", "ready", "stopping"]);
 
@@ -49,14 +49,19 @@ export class AppManager {
   }
   /** GPU memory held by running applications that were given the GPU and did not report computing on CPU. */
   gpuReservation(except?: string) { return [...this.running].filter(([id, runtime]) => id !== except && runtime.gpu && runtime.device !== "cpu").reduce((sum, [id]) => sum + vramFor(getRecipe(id)!), 0); }
-  private async reportVRAM() { await (this.options.reportVRAM?.(this.gpuReservation()) ?? Promise.resolve()).catch(error => { this.holdReturns = Date.now() + 3 * 60_000; console.error("Application GPU memory report failed:", error instanceof Error ? error.message : error); }); }
+  /** GPU apps yieldGPU can move to CPU now: idle and ready. One that serves a request or is still loading keeps the GPU. */
+  private yieldable() { return [...this.running].filter(([id, runtime]) => getRecipe(id) && runtime.gpu && runtime.device !== "cpu" && runtime.active === 0 && this.entries.get(id)?.phase === "ready"); }
+  /** GPU memory yieldGPU could give back now. */
+  idleGPUReservation() { return this.yieldable().reduce((sum, [id]) => sum + vramFor(getRecipe(id)!), 0); }
+  /** Send the model service the current figures. Call it before a plan: which apps are idle changes with every request. */
+  async reportVRAM() { await (this.options.reportVRAM?.(this.gpuReservation(), Math.min(this.idleGPUReservation(), this.gpuReservation())) ?? Promise.resolve()).catch(error => { this.holdReturns = Date.now() + 3 * 60_000; console.error("Application GPU memory report failed:", error instanceof Error ? error.message : error); }); }
   /**
    * Give the GPU back to a model: restart idle GPU applications on CPU (reason gpu-full), the least
    * recently used first, until they free at least `need` MiB. Without `need`, every idle one moves.
    * Runs inside exclusive(). An app serving a request keeps the GPU. Returns the MiB freed.
    */
   async yieldGPU(need = Infinity) {
-    const idle = [...this.running].filter(([id, runtime]) => getRecipe(id) && runtime.gpu && runtime.device !== "cpu" && runtime.active === 0 && this.entries.get(id)?.phase === "ready")
+    const idle = this.yieldable()
       .sort(([a], [b]) => (this.lastGPU.get(a) ?? 0) - (this.lastGPU.get(b) ?? 0));
     let freed = 0;
     for (const [id, runtime] of idle) {

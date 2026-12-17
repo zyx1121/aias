@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -126,12 +127,12 @@ func TestConcurrentStartsReserveBeforeWeightsLoad(t *testing.T) {
 	m := testManager(t, d)
 	addDeployment(m, "qwen35", "stopped")
 	addDeployment(m, "musicgen", "stopped")
-	j, err := m.Start("qwen35", false)
+	j, err := m.Start("qwen35", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	awaitPhase(t, m, "qwen35", "starting")
-	k, err := m.Start("musicgen", true)
+	k, err := m.Start("musicgen", []string{"qwen35"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,11 +155,11 @@ func TestConcurrentDownloadsReserveDisk(t *testing.T) {
 	m := testManager(t, d)
 	r, _ := recipeByID("qwen35")
 	m.resources = func() Resources { return Resources{32768, 32768, int64(r.Disk + 2048)} }
-	j, err := m.Install("qwen35", false, false)
+	j, err := m.Install("qwen35", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = m.Install("qwen3", false, false); err == nil {
+	if _, err = m.Install("qwen3", false, nil); err == nil {
 		t.Fatal("concurrent download exceeded disk budget")
 	}
 	close(d.installGate)
@@ -169,7 +170,7 @@ func TestRAMAdmissionAppliesToStart(t *testing.T) {
 	m := testManager(t, &fakeDriver{})
 	addDeployment(m, "qwen35", "stopped")
 	m.resources = func() Resources { return Resources{4096, 4096, 200000} }
-	j, err := m.Start("qwen35", false)
+	j, err := m.Start("qwen35", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,14 +253,14 @@ func TestLegacyPinsDoNotBlockPlansOrBypassConsent(t *testing.T) {
 	if err != nil || p.Fits || !p.CanFit || len(p.Evict) != 1 || p.Evict[0] != "qwen35" {
 		t.Fatalf("legacy pin blocked the plan: %+v %v", p, err)
 	}
-	j, err := m.Start("musicgen", false)
+	j, err := m.Start("musicgen", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := awaitJob(t, m, j); got.State != "error" || len(d.stopped) != 0 {
 		t.Fatal("eviction occurred without explicit consent")
 	}
-	j, err = m.Start("musicgen", true)
+	j, err = m.Start("musicgen", []string{"qwen35"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +304,7 @@ func TestApplicationVRAMIsReservedNotForeign(t *testing.T) {
 	if p.Reason != "Other applications are using GPU memory. Release it and plan again." {
 		t.Fatalf("unreported application memory should block as foreign: %+v", p)
 	}
-	m.SetApplicationVRAM(2560)
+	m.SetApplicationVRAM(2560, -1)
 	p, _ = m.Plan("qwen35")
 	if !p.Fits || p.Reserved != 2560 {
 		t.Fatalf("reported application memory should be reserved: %+v", p)
@@ -313,7 +314,7 @@ func TestApplicationVRAMIsReservedNotForeign(t *testing.T) {
 func TestIdleApplicationsYieldTheGPUToAModel(t *testing.T) {
 	m := testManager(t, &fakeDriver{})
 	addDeployment(m, "qwen35", "ready")
-	m.SetApplicationVRAM(3072)
+	m.SetApplicationVRAM(3072, -1)
 	m.mu.Lock()
 	m.gpu.Used, m.gpu.Free = 1024+3072, 10240-1024-3072
 	m.mu.Unlock()
@@ -322,7 +323,7 @@ func TestIdleApplicationsYieldTheGPUToAModel(t *testing.T) {
 	if !p.CanFit || !p.YieldApps || len(p.Evict) != 1 || p.Evict[0] != "qwen35" || p.YieldMiB != 512 {
 		t.Fatalf("idle applications should yield only what the model still lacks: %+v", p)
 	}
-	m.SetApplicationVRAM(0)
+	m.SetApplicationVRAM(0, -1)
 	m.mu.Lock()
 	m.gpu.Used, m.gpu.Free = 1024, 10240-1024
 	m.mu.Unlock()
@@ -335,7 +336,7 @@ func TestIdleApplicationsYieldTheGPUToAModel(t *testing.T) {
 func TestApplicationsYieldBeforeAModelStops(t *testing.T) {
 	m := testManager(t, &fakeDriver{})
 	addDeployment(m, "qwen35", "ready")
-	m.SetApplicationVRAM(3072)
+	m.SetApplicationVRAM(3072, -1)
 	m.mu.Lock()
 	m.gpu.Used, m.gpu.Free = 1024+3072+4608, 10240-1024-3072-4608
 	m.mu.Unlock()
@@ -347,7 +348,7 @@ func TestApplicationsYieldBeforeAModelStops(t *testing.T) {
 	}
 	// The start plans without the applications: before they give memory back, it stops the model instead.
 	addDeployment(m, "qwen35-small", "stopped")
-	j, err := m.Start("qwen35-small", false)
+	j, err := m.Start("qwen35-small", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,8 +356,8 @@ func TestApplicationsYieldBeforeAModelStops(t *testing.T) {
 		t.Fatalf("a start must not count on memory the applications have not given back: %+v", got)
 	}
 	// The gateway moved enough apps to CPU: the start fits with qwen35 still running.
-	m.SetApplicationVRAM(3072 - p.YieldMiB)
-	j, err = m.Start("qwen35-small", false)
+	m.SetApplicationVRAM(3072-p.YieldMiB, -1)
+	j, err = m.Start("qwen35-small", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,12 +377,108 @@ func TestApplicationVRAMSurvivesARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.SetApplicationVRAM(3072)
+	m.SetApplicationVRAM(3072, -1)
 	again, err := NewManager(dir, &fakeDriver{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if again.appVRAM != 3072 {
 		t.Fatalf("restarted service forgot the applications' GPU memory: %d", again.appVRAM)
+	}
+}
+
+// The plan the person approved counted on idle applications and a busy model; by the time the start
+// runs the applications kept the GPU and the model went idle. The start must not stop that model.
+func TestStartStopsOnlyApprovedModels(t *testing.T) {
+	d := &fakeDriver{}
+	m := testManager(t, d)
+	addDeployment(m, "qwen3", "ready")
+	addDeployment(m, "whisper-small-315cfd00", "ready")
+	addDeployment(m, "sd-turbo", "stopped")
+	m.mu.Lock()
+	m.deployments["qwen3"].LastUsed = time.Now().Add(-time.Hour)
+	m.deployments["whisper-small-315cfd00"].LastUsed = time.Now()
+	m.deployments["whisper-small-315cfd00"].Active = 1
+	m.mu.Unlock()
+	m.SetApplicationVRAM(2048, -1)
+	p, _ := m.Plan("sd-turbo")
+	if !p.CanFit || !p.YieldApps || len(p.Evict) != 1 || p.Evict[0] != "qwen3" {
+		t.Fatalf("expected qwen3 plus idle applications: %+v", p)
+	}
+	m.mu.Lock()
+	m.deployments["whisper-small-315cfd00"].Active = 0
+	m.mu.Unlock()
+	j, err := m.Start("sd-turbo", p.Evict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, m, j); got.State != "error" || !strings.Contains(got.Detail, "whisper-small-315cfd00") {
+		t.Fatalf("the start should refuse to stop a model the plan did not list: %+v", got)
+	}
+	d.mu.Lock()
+	stopped := append([]string(nil), d.stopped...)
+	d.mu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(stopped) != 0 || m.deployments["qwen3"].Phase != "ready" || m.deployments["whisper-small-315cfd00"].Phase != "ready" {
+		t.Fatalf("no model may stop on a refused start: stopped %v", stopped)
+	}
+}
+
+// After the applications gave back their memory, the approved plan runs and stops only what it listed.
+func TestStartRunsTheApprovedPlan(t *testing.T) {
+	d := &fakeDriver{}
+	m := testManager(t, d)
+	addDeployment(m, "qwen3", "ready")
+	addDeployment(m, "whisper-small-315cfd00", "ready")
+	addDeployment(m, "sd-turbo", "stopped")
+	m.mu.Lock()
+	m.deployments["qwen3"].LastUsed = time.Now().Add(-time.Hour)
+	m.deployments["whisper-small-315cfd00"].Active = 1
+	m.mu.Unlock()
+	m.SetApplicationVRAM(2048, -1)
+	p, _ := m.Plan("sd-turbo")
+	m.SetApplicationVRAM(2048-p.YieldMiB-1, -1)
+	j, err := m.Start("sd-turbo", p.Evict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, m, j); got.State != "done" {
+		t.Fatalf("the approved plan should run: %+v", got)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.stopped) != 1 || d.stopped[0] != "qwen3" {
+		t.Fatalf("only qwen3 should stop: %v", d.stopped)
+	}
+}
+
+// Busy or loading applications cannot move to CPU: the plan counts only the idle ones.
+func TestPlanCountsOnlyIdleApplications(t *testing.T) {
+	m := testManager(t, &fakeDriver{})
+	addDeployment(m, "qwen35", "ready")
+	m.mu.Lock()
+	m.gpu.Used, m.gpu.Free = 1024+3072+4608, 10240-1024-3072-4608
+	m.mu.Unlock()
+	m.SetApplicationVRAM(3072, 3072)
+	if p, _ := m.Plan("qwen35-small"); !p.YieldApps || len(p.Evict) != 0 {
+		t.Fatalf("idle applications should make room: %+v", p)
+	}
+	m.SetApplicationVRAM(3072, 1024)
+	if p, _ := m.Plan("qwen35-small"); p.YieldApps && len(p.Evict) == 0 {
+		t.Fatalf("the plan counted busy applications as freeable: %+v", p)
+	} else if !p.CanFit || len(p.Evict) != 1 || p.Evict[0] != "qwen35" {
+		t.Fatalf("with one idle application qwen35 must stop: %+v", p)
+	}
+	m.SetApplicationVRAM(3072, 0)
+	if p, _ := m.Plan("qwen35-small"); p.YieldApps {
+		t.Fatalf("no application is idle: %+v", p)
+	}
+	again, err := NewManager(m.stateDir, &fakeDriver{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.appVRAM != 3072 || again.appIdle != 0 {
+		t.Fatalf("restarted service lost the idle figure: %d %d", again.appVRAM, again.appIdle)
 	}
 }

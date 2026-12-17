@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -90,7 +91,9 @@ type Manager struct {
 	gpu         GPU
 	gpuError    string
 	// GPU memory held by the store's applications, reported by the application gateway.
-	appVRAM   int
+	appVRAM int
+	// The part of appVRAM the gateway can give back now: idle, ready applications only.
+	appIdle   int
 	resources func() Resources
 	restoring bool
 }
@@ -126,10 +129,15 @@ func NewManager(dir string, driver Driver) (*Manager, error) {
 	// count before Restore plans the models, or it looks like a foreign program's and blocks them.
 	if data, err := os.ReadFile(filepath.Join(dir, applicationVRAMFile)); err == nil {
 		var saved struct {
-			MiB int `json:"mib"`
+			MiB  int  `json:"mib"`
+			Idle *int `json:"idle_mib"`
 		}
 		if json.Unmarshal(data, &saved) == nil && saved.MiB >= 0 && saved.MiB <= 1<<20 {
 			m.appVRAM = saved.MiB
+			m.appIdle = saved.MiB
+			if saved.Idle != nil {
+				m.appIdle = min(max(*saved.Idle, 0), saved.MiB)
+			}
 		}
 	}
 	return m, nil
@@ -203,20 +211,26 @@ func (m *Manager) Restore(ctx context.Context) {
 	m.mu.Unlock()
 	// Account for every surviving runtime before making any placement decision.
 	for _, alias := range restart {
-		m.Start(alias, false)
+		m.Start(alias, nil)
 	}
 }
 
 // SetApplicationVRAM records the GPU memory the store's applications hold, so model
-// placement counts it as reserved instead of refusing it as another program's.
-func (m *Manager) SetApplicationVRAM(mib int) {
+// placement counts it as reserved instead of refusing it as another program's. idle is
+// the part the gateway can move to CPU now (idle, ready applications); a gateway that
+// does not report it passes a negative value, and all of it counts as idle.
+func (m *Manager) SetApplicationVRAM(mib, idle int) {
+	if idle < 0 || idle > mib {
+		idle = mib
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.appVRAM == mib {
+	if m.appVRAM == mib && m.appIdle == idle {
 		return
 	}
 	m.appVRAM = mib
-	data, _ := json.Marshal(map[string]int{"mib": mib})
+	m.appIdle = idle
+	data, _ := json.Marshal(map[string]int{"mib": mib, "idle_mib": idle})
 	path := filepath.Join(m.stateDir, applicationVRAMFile)
 	if err := os.WriteFile(path+".tmp", data, 0600); err == nil {
 		_ = os.Rename(path+".tmp", path)
@@ -288,6 +302,8 @@ func (m *Manager) planLocked(r Recipe, alias string, yield bool) Plan {
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].LastUsed.Before(candidates[j].LastUsed) })
 	// Idle applications give the GPU back to a model: the gateway moves them to CPU on request.
+	// Only idle, ready ones move, so a plan never counts on what busy or loading ones hold.
+	yieldable := min(m.appIdle, m.appVRAM)
 	yielded := 0
 	fits := func(freed int) bool {
 		freed += yielded
@@ -320,8 +336,8 @@ func (m *Manager) planLocked(r Recipe, alias string, yield bool) Plan {
 	}
 	// Idle applications move to CPU before any model stops: an application keeps working
 	// on CPU and returns to the GPU by itself, while a stopped model stays stopped.
-	if yield && !m.gpu.Shared && m.appVRAM > 0 {
-		if need := shortfall(0); need <= m.appVRAM && fits(need) {
+	if yield && !m.gpu.Shared && yieldable > 0 {
+		if need := shortfall(0); need <= yieldable && fits(need) {
 			p.CanFit = true
 			p.YieldApps = true
 			p.YieldMiB = need
@@ -332,8 +348,8 @@ func (m *Manager) planLocked(r Recipe, alias string, yield bool) Plan {
 	if m.planEvictions(&p, candidates, fits) {
 		return p
 	}
-	if yield && !m.gpu.Shared && m.appVRAM > 0 {
-		yielded = m.appVRAM
+	if yield && !m.gpu.Shared && yieldable > 0 {
+		yielded = yieldable
 		if m.planEvictions(&p, candidates, fits) {
 			evicted := 0
 			for _, a := range p.Evict {
@@ -341,7 +357,7 @@ func (m *Manager) planLocked(r Recipe, alias string, yield bool) Plan {
 				evicted += er.VRAM
 			}
 			p.YieldApps = true
-			p.YieldMiB = min(max(shortfall(evicted), 1), m.appVRAM)
+			p.YieldMiB = min(max(shortfall(evicted), 1), yieldable)
 			return p
 		}
 	}
@@ -465,7 +481,9 @@ func (m *Manager) progress(j *Job) func(string) {
 	}
 }
 
-func (m *Manager) Install(id string, start, evict bool) (*Job, error) {
+// Install installs a recipe and, with start, starts it. approved lists the models the person
+// agreed to stop (the evict list of the plan they saw); the start stops no other model.
+func (m *Manager) Install(id string, start bool, approved []string) (*Job, error) {
 	r, ok := m.recipeByID(id)
 	if !ok {
 		return nil, errors.New("this model has no supported deployment recipe")
@@ -512,13 +530,15 @@ func (m *Manager) Install(id string, start, evict bool) (*Job, error) {
 			return saveErr
 		}
 		if start {
-			return m.start(ctx, id, evict, j)
+			return m.start(ctx, id, approved, j)
 		}
 		return nil
 	}), nil
 }
 
-func (m *Manager) Start(alias string, evict bool) (*Job, error) {
+// Start starts an installed model. It stops only models listed in approved, the evict list
+// of the plan the person saw; nil approves none.
+func (m *Manager) Start(alias string, approved []string) (*Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d := m.deployments[alias]
@@ -533,10 +553,10 @@ func (m *Manager) Start(alias string, evict bool) (*Job, error) {
 			return nil, errors.New("model already has an operation in progress")
 		}
 	}
-	return m.jobLocked("start", alias, func(ctx context.Context, j *Job) error { return m.start(ctx, alias, evict, j) }), nil
+	return m.jobLocked("start", alias, func(ctx context.Context, j *Job) error { return m.start(ctx, alias, approved, j) }), nil
 }
 
-func (m *Manager) start(ctx context.Context, alias string, evict bool, j *Job) error {
+func (m *Manager) start(ctx context.Context, alias string, approved []string, j *Job) error {
 	// Serialize placement and eviction, then release while the worker loads.
 	m.ops.Lock()
 	m.Refresh(ctx)
@@ -544,7 +564,22 @@ func (m *Manager) start(ctx context.Context, alias string, evict bool, j *Job) e
 	d := m.deployments[alias]
 	r, _ := m.recipeByID(d.RecipeID)
 	p := m.planLocked(r, alias, false)
-	if !p.CanFit || (!p.Fits && !evict) {
+	// The plan here can differ from the one the person approved: a model that was busy may be
+	// idle now, or an application that was meant to move to CPU kept the GPU. Never stop a model
+	// they were not shown.
+	var unapproved []string
+	for _, a := range p.Evict {
+		if !contains(approved, a) {
+			unapproved = append(unapproved, a)
+		}
+	}
+	if p.CanFit && len(unapproved) > 0 {
+		p.Reason = "Starting needs to stop " + strings.Join(unapproved, ", ") + ". Approve the plan first."
+		if len(approved) > 0 {
+			p.Reason = "Resources changed since the plan was approved: starting now would also stop " + strings.Join(unapproved, ", ") + ". Plan again."
+		}
+	}
+	if !p.CanFit || len(unapproved) > 0 {
 		j.Result = map[string]any{"refused": true, "plan": p}
 		m.mu.Unlock()
 		m.ops.Unlock()
