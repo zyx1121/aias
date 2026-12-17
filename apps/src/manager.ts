@@ -7,7 +7,7 @@ import type { Engine, Placement, Runtime } from "./engine.js";
 
 export type Phase = "stopped" | "preparing" | "dependencies" | "downloading" | "loading" | "ready" | "stopping" | "error";
 export type Entry = {id: string; installed: boolean; desired: boolean; phase: Phase; error?: string; version?: string; finished?: number};
-export type ModelState = {gpu?: {backend?: string; shared_memory?: boolean; memory_total_mib?: number}; gpu_error?: string; budget_mib?: number; deployments: {alias: string; ram_mib: number; vram_mib?: number; phase: string}[]};
+export type ModelState = {gpu?: {backend?: string; shared_memory?: boolean; memory_total_mib?: number; memory_free_mib?: number}; gpu_error?: string; budget_mib?: number; deployments: {alias: string; ram_mib: number; vram_mib?: number; phase: string}[]; jobs?: {kind: string; state: string}[]};
 export type Options = {state: string; engine: Engine; modelState: () => Promise<ModelState>; hostMemory?: () => {total: number; free: number};
   /** Applications may use the model service's NVIDIA GPU. An Intel GPU (shared memory) is never given to them. */ gpu?: boolean;
   /** Tell the model service how much GPU memory applications hold, so it plans around them. */ reportVRAM?: (mib: number) => Promise<void>};
@@ -24,6 +24,14 @@ export class AppManager {
   private reconciling = false;
   private healthFailures = new Map<string, number>();
   private oomRestarts = new Map<string, number>();
+  /** Why each running app was started on CPU, when the store chose CPU for it. */
+  private placed = new Map<string, string | undefined>();
+  private returnFailures = new Map<string, number>();
+  /** No app returns to the GPU before this time: a model is about to take the memory, or the model service just restarted. */
+  private holdReturns = 0;
+  /** The app whose GPU requests run now. One GPU app computes at a time; the others wait in order. */
+  private turn?: {id: string; active: number; idle?: ReturnType<typeof setTimeout>};
+  private waiting: {id: string; admit: () => void}[] = [];
   constructor(readonly options: Options) {
     mkdirSync(options.state, {recursive: true});
     const file = join(options.state, "applications.json");
@@ -38,7 +46,7 @@ export class AppManager {
   }
   /** GPU memory held by running applications that were given the GPU and did not report computing on CPU. */
   gpuReservation(except?: string) { return [...this.running].filter(([id, runtime]) => id !== except && runtime.gpu && runtime.device !== "cpu").reduce((sum, [id]) => sum + vramFor(getRecipe(id)!), 0); }
-  private async reportVRAM() { await (this.options.reportVRAM?.(this.gpuReservation()) ?? Promise.resolve()).catch(error => console.error("Application GPU memory report failed:", error instanceof Error ? error.message : error)); }
+  private async reportVRAM() { await (this.options.reportVRAM?.(this.gpuReservation()) ?? Promise.resolve()).catch(error => { this.holdReturns = Date.now() + 3 * 60_000; console.error("Application GPU memory report failed:", error instanceof Error ? error.message : error); }); }
   /**
    * Give the GPU back to a model: restart each idle GPU application on CPU (reason gpu-full).
    * Runs inside exclusive(). An app serving a request keeps the GPU.
@@ -49,32 +57,103 @@ export class AppManager {
       if (!recipe || !runtime.gpu || runtime.device === "cpu" || runtime.active > 0 || this.entries.get(id)?.phase !== "ready") continue;
       await this.relaunch(recipe, {gpu: false, reason: "gpu-full"});
     }
+    // The model service marks the model starting only once its start job runs: until then its memory does not show.
+    this.holdReturns = Date.now() + 3 * 60_000;
     await this.reportVRAM();
   }
   /** Start a running app again in place, with the given placement. Runs inside exclusive(). */
-  private async relaunch(recipe: Recipe, placement: Placement) {
+  private async relaunch(recipe: Recipe, placement: Placement): Promise<boolean> {
     const id = recipe.id;
     this.phase(id, "loading");
     try {
       await this.options.engine.stop(id); this.running.delete(id);
-      const next = await this.options.engine.start(recipe, randomBytes(32).toString("hex"), AbortSignal.timeout(5 * 60_000), placement); this.running.set(id, next);
+      const next = await this.options.engine.start(recipe, randomBytes(32).toString("hex"), AbortSignal.timeout(5 * 60_000), placement); this.running.set(id, next); this.placed.set(id, placement.gpu ? undefined : placement.reason);
       const deadline = Date.now() + 5 * 60_000;
       while (!await this.options.engine.ready(id, next)) { if (Date.now() > deadline) throw new Error("載入應用逾時，請重試。"); await new Promise(resolve => setTimeout(resolve, 500)); }
-      this.phase(id, "ready");
+      this.phase(id, "ready"); return true;
     } catch (error) {
       await this.options.engine.stop(id).catch(() => {}); this.running.delete(id);
-      this.phase(id, "error", error instanceof Error ? error.message : "應用重新啟動失敗，請重試。");
+      this.phase(id, "error", error instanceof Error ? error.message : "應用重新啟動失敗，請重試。"); return false;
     }
   }
+  /**
+   * Apps moved to CPU because models held the GPU (gpu-full) go back once the memory is free again,
+   * for example after the model that took it stops. Only idle apps move. A failed GPU start falls
+   * back to CPU, so the move never leaves a working app broken.
+   */
+  async returnToGPU() {
+    for (const [id, runtime] of [...this.running]) {
+      if (Date.now() < this.holdReturns || Date.now() - (this.returnFailures.get(id) ?? 0) < 10 * 60_000) continue;
+      // Not while an app computes on the GPU: its burst shows as used memory only for that moment.
+      if (this.turn || runtime.gpu || this.placed.get(id) !== "gpu-full" || runtime.active > 0 || this.entries.get(id)?.phase !== "ready") continue;
+      await this.exclusive(async () => {
+        const recipe = getRecipe(id);
+        if (this.closing || !recipe || Date.now() < this.holdReturns || this.running.get(id) !== runtime || runtime.active > 0 || this.entries.get(id)?.phase !== "ready") return;
+        const state = await this.options.modelState().catch(error => { this.holdReturns = Date.now() + 3 * 60_000; throw error; });
+        // A start or install job has not placed its model yet: its memory does not show.
+        if (state.jobs?.some(job => job.state === "running" && (job.kind === "start" || job.kind === "install"))) return;
+        if (!(await this.placement(recipe, state)).gpu) return;
+        console.error(`Application ${id} returns to the GPU.`);
+        try {
+          if (await this.relaunch(recipe, {gpu: true})) return;
+          this.returnFailures.set(id, Date.now());
+          await this.relaunch(recipe, {gpu: false, reason: "gpu-full"});
+        } finally { await this.reportVRAM(); }
+      }).catch(error => console.error(`Application ${id} could not return to the GPU:`, error instanceof Error ? error.message : error));
+    }
+  }
+  /** Computes on the GPU now: given the GPU and not reporting CPU. */
+  private onGPU(id: string) { const runtime = this.running.get(id); return runtime?.gpu === true && runtime.device !== "cpu"; }
+  /**
+   * Wait for the GPU turn before a request reaches a GPU app. A burst (a large picture) needs far more
+   * memory than an app's reservation, and two at once would push a model out of video memory. The turn
+   * belongs to an app, not a request: a Gradio call is a join POST and then a result stream, and the
+   * turn stays with the app until it has had no request for a moment. Returns the release function.
+   */
+  async gpuTurn(id: string, signal: AbortSignal, limit = 10 * 60_000): Promise<() => void> {
+    if (!this.onGPU(id)) return () => {};
+    if (this.turn && this.turn.id !== id) {
+      const queued = Date.now();
+      await new Promise<void>((resolve, reject) => {
+        const waiter = {id, admit: () => { clearTimeout(timer); signal.removeEventListener("abort", leave); resolve(); }};
+        const leave = () => { clearTimeout(timer); this.waiting = this.waiting.filter(row => row !== waiter); reject(new Error(signal.aborted ? "已取消。" : "顯示卡忙碌中，請稍後再試。")); };
+        const timer = setTimeout(leave, limit);
+        signal.addEventListener("abort", leave, {once: true});
+        this.waiting.push(waiter);
+      });
+      console.error(`Application ${id} waited ${Date.now() - queued} ms for the GPU.`);
+    }
+    if (!this.turn) this.turn = {id, active: 0};
+    const turn = this.turn;
+    clearTimeout(turn.idle); turn.active++;
+    let released = false;
+    return () => {
+      if (released) return; released = true;
+      if (--turn.active > 0 || this.turn !== turn) return;
+      turn.idle = setTimeout(() => { if (turn.active === 0 && this.turn === turn) this.pass(); }, 2000);
+    };
+  }
+  /** Hand the GPU turn to the app that waited longest, with every request it has waiting. */
+  private pass() {
+    this.turn = undefined;
+    const next = this.waiting[0]; if (!next) return;
+    this.turn = {id: next.id, active: 0};
+    for (const waiter of this.waiting.filter(row => row.id === next.id)) { this.waiting = this.waiting.filter(row => row !== waiter); waiter.admit(); }
+    // The admitted requests take the turn now; if they all left already, it moves on.
+    const turn = this.turn;
+    turn.idle = setTimeout(() => { if (turn.active === 0 && this.turn === turn) this.pass(); }, 2000);
+  }
   /** GPU when the host has one and the app's memory fits beside the models; otherwise CPU, with the reason. */
-  async placement(recipe: Recipe): Promise<Placement> {
+  async placement(recipe: Recipe, known?: ModelState): Promise<Placement> {
     if (vramFor(recipe) === 0) return {gpu: false, reason: "no-framework"};
     if (!this.options.gpu) return {gpu: false, reason: "no-gpu"};
-    const state = await this.options.modelState();
+    const state = known ?? await this.options.modelState();
     if (state.gpu_error || !state.gpu?.memory_total_mib || state.gpu.shared_memory) return {gpu: false, reason: "no-gpu"};
     const models = state.deployments.filter(row => ["installing", "starting", "ready", "stopping", "unhealthy"].includes(row.phase)).reduce((sum, row) => sum + (row.vram_mib ?? 0), 0);
     const budget = state.budget_mib ?? state.gpu.memory_total_mib - 1536;
-    return models + this.gpuReservation(recipe.id) + vramFor(recipe) <= budget ? {gpu: true} : {gpu: false, reason: "gpu-full"};
+    // The measured free memory as well: a model still loading or another program may hold more than the plan counts.
+    const measured = state.gpu.memory_free_mib === undefined || state.gpu.memory_free_mib >= vramFor(recipe) + 512;
+    return measured && models + this.gpuReservation(recipe.id) + vramFor(recipe) <= budget ? {gpu: true} : {gpu: false, reason: "gpu-full"};
   }
   exclusive<T>(work: () => Promise<T>): Promise<T> {
     const result = this.serial.then(work); this.serial = result.catch(() => {}); return result;
@@ -130,7 +209,8 @@ export class AppManager {
       this.entries.get(id)!.installed = true; this.save();
     }
     this.phase(id, "loading");
-    const runtime = await this.options.engine.start(recipe, randomBytes(32).toString("hex"), signal, await this.placement(recipe)); this.running.set(id, runtime);
+    const placement = await this.placement(recipe);
+    const runtime = await this.options.engine.start(recipe, randomBytes(32).toString("hex"), signal, placement); this.running.set(id, runtime); this.placed.set(id, placement.gpu ? undefined : placement.reason);
     await this.reportVRAM();
     const deadline = Date.now() + 5 * 60_000;
     while (Date.now() < deadline && !signal.aborted && !this.closing) {
@@ -203,6 +283,7 @@ export class AppManager {
           catch { this.phase(id, "stopping", "無法確認容器已停止，請重試停止操作。"); }
         });
       }
+      await this.returnToGPU();
       // The model service keeps the figure in memory: repeat it so a restart of that service relearns it.
       await this.reportVRAM();
     } finally { this.reconciling = false; }
