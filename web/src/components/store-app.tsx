@@ -1,25 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Check, KeyRound, LoaderCircle, Square, Terminal, X } from "lucide-react";
+import { ArrowUpRight, Check, KeyRound, LoaderCircle, X } from "lucide-react";
 import { TaskShell } from "@/components/task-shell";
 import { cornerLink } from "@/components/corners";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardActions, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CatalogBrowser } from "@/components/catalog-browser";
-import { Mine, type Look } from "@/components/mine";
-import { CopyButton } from "@/components/copy-button";
-import { inferenceCommand } from "@/lib/inference-command";
+import { Mine } from "@/components/mine";
 import { legacyAvailability } from "@/lib/legacy-availability";
 import { Workspace } from "@/components/workspace";
-import { ApplicationCard, ApplicationProgress } from "@/components/applications";
+import { ApplicationProgress } from "@/components/applications";
 import { applicationPage, installedItems, type Application } from "@/lib/applications";
 import { JobBanner } from "@/components/job-banner";
 import { MakeApp } from "@/components/make-app";
 import { orderDeployments, workspaceMode, workspaceModes, type WorkspaceMode } from "@/lib/model-launch";
-import { api, post, mib, phaseLabels, errorMessage, type Job, type Recipe, type Status, type Plan, offlineMessage, Unreachable } from "@/lib/api";
+import { api, post, mib, errorMessage, type Job, type Recipe, type Status, type Plan, offlineMessage, Unreachable } from "@/lib/api";
 
 const views = {
   store: { title: "商店" },
@@ -178,7 +175,6 @@ export function StoreApp() {
   const editApplication = (id: string) => { setEditing({id, at: Date.now()}); setMakeMode("app"); go("make"); };
   const appActions = {busy, onEdit: editApplication, onStart: (app: Application) => { void startApplication(app); }, onStop: (id: string) => { void action(() => post(`apps/${id}/stop`)); }, onUninstall: uninstallApplication};
   const current = views[view];
-  const look = (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("look") : null) as Look | null ?? "a";
   return <TaskShell title={current.title} centered={!authenticated} lang="zh-TW" wide actions={<>
     {authenticated && (Object.entries(views) as [View, typeof views[View]][]).map(([id, item]) => <button key={id} type="button" className={cornerLink} aria-current={view === id ? "page" : undefined} onClick={() => { if (id === "make" && view === "make" && makeMode === "app") setEditing({at: Date.now()}); go(id); }}>{item.title}</button>)}
   </>}>
@@ -197,7 +193,7 @@ export function StoreApp() {
         {makeMode !== "app" && <Workspace status={status} recipes={recipes} mode={makeMode} preferredModel={preferredModel} request={workspaceRequest} onStore={() => go("store")} onModels={() => go("mine")} onRefresh={refresh} />}
       </div>
       <div hidden={view !== "store"}><CatalogBrowser applications={applications} onStartApp={app => void startApplication(app)} onStopApp={id => void action(() => post(`apps/${id}/stop`))} onUninstallApp={uninstallApplication} onEditApp={editApplication} recipes={recipes} status={status} busy={busy} active={view === "store"} onPreview={recipe => void preview(recipe)} onUse={openWorkspace} /></div>
-      {view === "mine" && <Mine look={look} status={status} connected={connected} items={managed.map(item => item.kind === "application" ? {kind: "application" as const, id: item.id, app: item.app} : {kind: "model" as const, id: item.id, model: item.model})} appActions={appActions} endpoint={modelEndpoint} onError={setError} onUse={openWorkspace} onPreview={id => { const recipe = recipes.find(r => r.id === id); if (recipe) void preview(recipe); }} onModelAction={work => void action(work)} empty={<Empty onStore={() => go("store")} />} onLogout={() => void action(async () => { await api("session", { method: "DELETE" }); setAuthenticated(false); setStatus(null); setConnected(null); setApplications(null); }, false)} />}
+      {view === "mine" && <Mine status={status} connected={connected} items={managed.map(item => item.kind === "application" ? {kind: "application" as const, id: item.id, app: item.app} : {kind: "model" as const, id: item.id, model: item.model})} appActions={appActions} endpoint={modelEndpoint} onError={setError} onUse={openWorkspace} onPreview={id => { const recipe = recipes.find(r => r.id === id); if (recipe) void preview(recipe); }} onModelAction={work => void action(work)} empty={<Empty onStore={() => go("store")} />} onLogout={() => void action(async () => { await api("session", { method: "DELETE" }); setAuthenticated(false); setStatus(null); setConnected(null); setApplications(null); }, false)} />}
     </>}
 
     <Dialog open={!!planRecipe} onOpenChange={open => { if (!open) setPlanRecipe(null); }}><DialogContent className="sm:max-w-lg" aria-describedby={undefined}><DialogHeader><DialogTitle>{planRecipe?.title}</DialogTitle></DialogHeader>{!plan ? <p className="flex items-center gap-2 py-6 text-sm"><LoaderCircle className="size-4 animate-spin" />正在計算資源</p> : <div className="space-y-5"><dl className="grid grid-cols-2 gap-4 text-sm"><div><dt className="text-xs text-muted-foreground">{planRecipe?.engine === "openvino" ? "模型記憶體" : "模型 VRAM"}</dt><dd className="mt-1 font-mono">{mib(plan.need_mib)}</dd></div><div><dt className="text-xs text-muted-foreground">目前可用預算</dt><dd className="mt-1 font-mono">{mib(Math.max(0, plan.free_mib))}</dd></div><div><dt className="text-xs text-muted-foreground">預估磁碟需求</dt><dd className="mt-1 font-mono">{mib(plan.disk_mib)}</dd></div><div><dt className="text-xs text-muted-foreground">授權</dt><dd className="mt-1 break-words">{planRecipe?.license}</dd></div></dl>{plan.fits ? <p className="flex items-center gap-2 text-sm"><Check className="size-4" />目前資源足夠。</p> : plan.can_fit ? <div className="rounded-lg border p-3 text-sm">{plan.evict.length > 0 && <><p>需要先停止以下模型：</p><p className="mt-2 font-mono text-xs">{plan.evict.join("、")}</p></>}{plan.yield_apps && <p className={plan.evict.length > 0 ? "mt-2 text-muted-foreground" : ""}>閒置應用改用 CPU{plan.yield_mib ? `：${mib(plan.yield_mib)}` : ""}</p>}</div> : <p className="text-sm text-muted-foreground">{plan.reason}</p>}<a href={`https://huggingface.co/${planRecipe?.hf_repo}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-muted-foreground underline">閱讀模型卡與授權<ArrowUpRight className="size-3" /></a></div>}<DialogFooter>{planRecipe && !status?.deployments.find(d => d.recipe_id === planRecipe.id)?.installed && <Button variant="outline" disabled={!plan || busy} onClick={() => void install(false, false)}>僅安裝</Button>}<Button disabled={!plan?.can_fit || busy} onClick={() => void install(true, !plan?.fits && (plan?.evict.length ?? 0) > 0)}>{busy ? "處理中" : !plan?.fits && plan?.can_fit && plan.evict.length > 0 ? "停止上述模型並啟動" : status?.deployments.find(d => d.recipe_id === planRecipe?.id)?.installed ? "啟動" : "安裝並啟動"}</Button></DialogFooter></DialogContent></Dialog>

@@ -10,11 +10,9 @@ import { inferenceCommand } from "@/lib/inference-command";
 import { applicationBusy, applicationPage, applicationPhases, deviceLabel, type Application } from "@/lib/applications";
 import { api, bytes, errorMessage, mib, phaseLabels, post, type Deployment, type Hardware, type Status } from "@/lib/api";
 
-export type Look = "a" | "b" | "c";
 type AppActions = {busy: boolean; onEdit?: (id: string) => void; onStart: (app: Application) => void; onStop: (id: string) => void; onUninstall: (id: string) => Promise<void>};
 type Item = {kind: "model"; id: string; model: Deployment} | {kind: "application"; id: string; app: Application};
 type Props = {
-  look: Look;
   status: Status | null;
   connected: boolean | null;
   items: Item[];
@@ -28,11 +26,12 @@ type Props = {
   empty: ReactNode;
 };
 
-/** The My page: the machine's resources, then every model and app this store holds. */
+/** The My page: the machine's resources, then every model and app this store holds, as one kind of card. */
 export function Mine(props: Props) {
-  const machine = <Machine {...props} />;
-  const list = props.items.length ? <Items {...props} /> : props.empty;
-  return <section className="space-y-6" aria-label="我的模型與應用">{props.look === "c" ? <>{list}{machine}</> : <>{machine}{list}</>}</section>;
+  return <section className="space-y-6" aria-label="我的模型與應用">
+    <Machine {...props} />
+    {props.items.length ? <div className="grid gap-4 md:grid-cols-2">{props.items.map(item => <Card key={`${item.kind}:${item.id}`} data-application={item.kind === "application" ? item.id : undefined} className="py-4"><div className="flex h-full flex-col px-4"><Row {...props} item={item} /></div></Card>)}</div> : props.empty}
+  </section>;
 }
 
 function useHardware() {
@@ -76,7 +75,7 @@ const Bar = ({percentage, className = ""}: {percentage: number; className?: stri
 const meterLabel = (meter: Meter) => { const m = measure(meter); return m.known ? `${meter.label}：已用 ${bytes(m.value)}，總計 ${bytes(meter.total)}，${m.percentage}%` : `${meter.label}：未取得`; };
 const meterValue = (meter: Meter) => { const m = measure(meter); return m.known ? `${bytes(m.value)} / ${bytes(meter.total)}` : "未取得"; };
 
-function Machine({look, status, connected, onLogout}: Props) {
+function Machine({status, connected, onLogout}: Props) {
   const {hardware, error: hardwareError} = useHardware();
   const [error, setError] = useState("");
   const rows = meters(status, hardware);
@@ -86,31 +85,16 @@ function Machine({look, status, connected, onLogout}: Props) {
     <CopyButton variant="ghost" size="sm" label="複製 API key" icon={<KeyRound />} value={() => api<{ key: string }>("api-key").then(data => data.key)} onError={setError}>API key</CopyButton>
     <Button variant="ghost" size="sm" onClick={onLogout}><LogOut />登出</Button>
   </div>;
-  if (look === "b") return <section aria-label="執行環境" className="space-y-3">
-    <div className="grid grid-cols-3 gap-2 sm:gap-4">{rows.map(meter => <div key={meter.label} role="img" aria-label={meterLabel(meter)} className="rounded-xl border p-3 sm:p-4"><p className="truncate text-xs text-muted-foreground">{meter.label}</p><p className="mt-1 text-sm font-medium tabular-nums sm:text-base">{measure(meter).known ? `${measure(meter).percentage}%` : "未取得"}</p><Bar className="mt-2 w-full" percentage={measure(meter).percentage} /><p className="mt-2 hidden text-xs text-muted-foreground tabular-nums sm:block">{meterValue(meter)}</p></div>)}</div>
-    {footer}
-  </section>;
   return <Card aria-label="執行環境" role="region" className="gap-0 py-0">
-    {look === "c" && <h2 className="px-4 pt-4 text-sm font-medium">這台電腦</h2>}
     <dl className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-3 p-4 text-xs">{rows.map(meter => <div key={meter.label} role="img" aria-label={meterLabel(meter)} className="contents"><dt className="text-muted-foreground">{meter.label}</dt><dd><Bar className="w-full" percentage={measure(meter).percentage} /></dd><dd className="text-right tabular-nums">{meterValue(meter)}</dd></div>)}</dl>
     <div className="border-t px-4 py-2">{footer}</div>
   </Card>;
 }
 
-function Items(props: Props) {
-  const {look, items} = props;
-  if (look === "b") {
-    const models = items.filter(item => item.kind === "model");
-    const apps = items.filter(item => item.kind === "application");
-    return <>{[["模型", models], ["應用", apps]].map(([title, rows]) => (rows as Item[]).length > 0 && <section key={title as string} className="space-y-3"><h2 className="text-sm font-medium">{title as string}</h2><div className="divide-y rounded-xl border">{(rows as Item[]).map(item => <div key={`${item.kind}:${item.id}`} className="p-4"><Row {...props} item={item} /></div>)}</div></section>)}</>;
-  }
-  return <div className="grid gap-4 md:grid-cols-2">{items.map(item => <Card key={`${item.kind}:${item.id}`} data-application={item.kind === "application" ? item.id : undefined} className="py-4"><div className="flex h-full flex-col px-4"><Row {...props} item={item} /></div></Card>)}</div>;
-}
-
 /** One model or app: name and state, its address when it has one, then its actions at the right. */
-function Row({item, look, appActions, endpoint, onError, onUse, onPreview, onModelAction}: Props & {item: Item}) {
+function Row({item, appActions, endpoint, onError, onUse, onPreview, onModelAction}: Props & {item: Item}) {
   const [removing, setRemoving] = useState(false);
-  const kind = look === "b" ? "" : item.kind === "model" ? "模型" : "應用";
+  const kind = item.kind === "model" ? "模型" : "應用";
   let title: string, state: string, detail: string, busyState = false, address: ReactNode = null, actions: ReactNode, failure = "";
   if (item.kind === "model") {
     const d = item.model;

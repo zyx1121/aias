@@ -10,7 +10,7 @@ import { launchAllowed, type Application } from "@/lib/applications";
 
 type Turn = {role: "user" | "assistant"; text: string};
 type Made = {id: string; title: string; reply: string; startError?: string};
-type CardActions = Omit<React.ComponentProps<typeof ApplicationCard>, "app" | "installedView">;
+type CardActions = Omit<React.ComponentProps<typeof ApplicationCard>, "app">;
 
 /** Ideas that work with a text chat model as the back end. */
 const ideas = [
@@ -82,7 +82,6 @@ export function MakeApp({ editing, onChanged, apps, actions }: { editing: {id?: 
       <div className="flex flex-wrap gap-2">{ideas.map(idea => <Button key={idea.label} type="button" size="sm" variant="outline" className="pointer-coarse:min-h-10" disabled={making} onClick={() => setDraft(idea.prompt)}>{idea.label}</Button>)}</div>
       {alert}
       <Button type="submit" className="w-full sm:ml-auto sm:flex sm:w-auto" disabled={making || !draft.trim()}>{making ? <><LoaderCircle className="motion-safe:animate-spin" />製作中…</> : "開始做"}</Button>
-      <p className="text-xs text-muted-foreground">按開始做，大約 20 秒就能用。</p>
     </form>
     {apps.length > 0 && <section aria-label="你做的應用" className="space-y-4"><h2 className="text-sm font-medium">你做的應用</h2><div className="grid gap-4">{apps.map(app => <ApplicationCard key={app.id} app={app} {...actions} />)}</div></section>}
   </div>;
