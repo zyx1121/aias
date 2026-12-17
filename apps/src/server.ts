@@ -14,7 +14,7 @@ import { AppSessions, cookieValue, routeHost, sameOrigin } from "./security.js";
  * model: the chat model made apps call; with no url it is the store's own model. Its key is AIAS_MODEL_KEY,
  * the file at model.keyFile, or the store's inference key.
  */
-export type Config = {port: number; domain: string; upstreamPort: number; state: string; root: string; distro?: string; image: string;
+export type Config = {port: number; domain: string; upstreamPort: number; state: string; root: string; distro?: string; image: string; /** false keeps every application on CPU. By default an app gets the GPU when the model service runs on an NVIDIA GPU. */ gpu?: boolean;
   writer?: Omit<Writer, "key"> & {keyFile?: string}; model?: {name: string; url?: string; network?: string; extra?: Record<string, unknown>; keyFile?: string}};
 /** A key from the environment, else from a file only the service account can read. Read at use, so a rotated file needs no restart. */
 const secret = (variable: string, file?: string) => process.env[variable] || (file && existsSync(file) ? readFileSync(file, "utf8").trim() : "") || undefined;
@@ -97,7 +97,12 @@ export async function startServer(config: Config, engine?: Engine, hostMemory?: 
   const model = config.model ? {url: config.model.url ?? "http://aias-mcp-1:11400/v1/chat/completions", name: config.model.name, network: config.model.url ? config.model.network : config.model.network ?? "aias_default", extra: config.model.extra, key: inferenceKey} : undefined;
   loadMade(config.state);
   const docker = engine ?? new DockerEngine({root: config.root, distro: config.distro, image: config.image, model});
-  const manager = new AppManager({state: config.state, engine: docker, modelState, hostMemory});
+  const reportVRAM = async (mib: number) => {
+    await modelState();
+    const response = await control("applications/gpu", {method: "PUT", headers: {"content-type": "application/json"}, body: JSON.stringify({mib})});
+    if (!response.ok) throw new Error(`model service answered ${response.status}`);
+  };
+  const manager = new AppManager({state: config.state, engine: docker, modelState, hostMemory, gpu: config.gpu !== false, reportVRAM});
   let making: Promise<unknown> = Promise.resolve();
   async function make(prompt: string, id?: string): Promise<{id: string; title: string; reply: string; startError?: string}> {
     const writerKey = secret("AIAS_WRITER_KEY", config.writer?.keyFile);

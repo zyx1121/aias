@@ -7,6 +7,8 @@ import { originalFingerprint, type Recipe } from "./catalog.js";
 import { exercise } from "./probe.js";
 import { validLock } from "./original-spec.js";
 import type { Candidate } from "./scan.js";
+// AIAS_TEST_GPU=1 runs each app with the GPU, the way the store places it on an NVIDIA host.
+const placement = process.env.AIAS_TEST_GPU === "1" ? {gpu: true} : undefined;
 const fingerprint = (recipe: Extract<Candidate, {worker: "pipeline"}>) => createHash("sha256").update(JSON.stringify(recipe.pipeline)).digest("hex");
 
 /**
@@ -26,12 +28,14 @@ async function validateOriginal(engine: DockerEngine, candidate: Candidate, sign
         if (!validLock(lock)) throw new Error("lock is missing or invalid");
         recipe = {...recipe, original: {...recipe.original!, lock}};
       }
-      const runtime = await engine.start(recipe, randomBytes(32).toString("hex"), signal);
+      const runtime = await engine.start(recipe, randomBytes(32).toString("hex"), signal, placement);
       const deadline = Date.now() + 300_000;
       while (!await engine.ready(recipe.id, runtime)) { if (Date.now() > deadline) throw new Error("startup timed out"); await new Promise(resolve => setTimeout(resolve, 1000)); }
       const base = `http://127.0.0.1:${runtime.port}`;
       if ((await fetch(base + "/")).status !== 401) throw new Error("worker authentication failed");
-      rounds.push(await exercise(base, {"x-aias-worker": runtime.secret}));
+      const exercised = await exercise(base, {"x-aias-worker": runtime.secret}) as object;
+      await engine.ready(recipe.id, runtime); // Read where the app computed, after it has run.
+      rounds.push({...exercised, device: runtime.device, device_reason: runtime.reason});
       await engine.stop(recipe.id);
       if (round === 1) await engine.uninstall(recipe.id);
     }
@@ -64,7 +68,7 @@ export async function validate(input: string, output: string, image: string) {
     try {
       await engine.prepare(recipe, signal);
       for (let round = 1; round <= 2; round++) {
-        const runtime = await engine.start(recipe, randomBytes(32).toString("hex"), signal);
+        const runtime = await engine.start(recipe, randomBytes(32).toString("hex"), signal, placement);
         const deadline = Date.now() + 180000;
         while (!await engine.ready(recipe.id, runtime)) { if (Date.now() > deadline) throw new Error("startup timed out"); await new Promise(resolve => setTimeout(resolve, 500)); }
         const base = `http://127.0.0.1:${runtime.port}`;
@@ -93,7 +97,8 @@ export async function validate(input: string, output: string, image: string) {
         if (!result || typeof result === "string" && !result.trim() || Array.isArray(result) && !result.length) throw new Error("empty inference output");
         if (["text-classification", "fill-mask", "image-classification"].includes(task) && (!Array.isArray(result) || !result.every(row => typeof row.score === "number" && Number.isFinite(row.score)))) throw new Error("invalid classification output");
         if (task === "question-answering" && (typeof result.answer !== "string" || !result.answer.trim())) throw new Error("invalid answer output");
-        results.push({space: candidate.space, fingerprint: key, round, status: "inference-passed", result});
+        await engine.ready(recipe.id, runtime);
+        results.push({space: candidate.space, fingerprint: key, round, status: "inference-passed", device: runtime.device, device_reason: runtime.reason, result});
         await engine.stop(recipe.id);
         console.log(JSON.stringify({space: candidate.space, round, phase: "passed"}));
       }

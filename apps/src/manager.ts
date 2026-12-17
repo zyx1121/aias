@@ -2,13 +2,15 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 import { freemem, totalmem } from "node:os";
-import { catalog, getRecipe, versionForRecipe, type Recipe } from "./catalog.js";
-import type { Engine, Runtime } from "./engine.js";
+import { catalog, getRecipe, versionForRecipe, vramFor, type Recipe } from "./catalog.js";
+import type { Engine, Placement, Runtime } from "./engine.js";
 
 export type Phase = "stopped" | "preparing" | "dependencies" | "downloading" | "loading" | "ready" | "stopping" | "error";
 export type Entry = {id: string; installed: boolean; desired: boolean; phase: Phase; error?: string; version?: string; finished?: number};
-export type ModelState = {gpu?: {backend?: string}; deployments: {alias: string; ram_mib: number; phase: string}[]};
-export type Options = {state: string; engine: Engine; modelState: () => Promise<ModelState>; hostMemory?: () => {total: number; free: number}};
+export type ModelState = {gpu?: {backend?: string; shared_memory?: boolean; memory_total_mib?: number}; gpu_error?: string; budget_mib?: number; deployments: {alias: string; ram_mib: number; vram_mib?: number; phase: string}[]};
+export type Options = {state: string; engine: Engine; modelState: () => Promise<ModelState>; hostMemory?: () => {total: number; free: number};
+  /** Applications may use the model service's NVIDIA GPU. An Intel GPU (shared memory) is never given to them. */ gpu?: boolean;
+  /** Tell the model service how much GPU memory applications hold, so it plans around them. */ reportVRAM?: (mib: number) => Promise<void>};
 const mib = 1024 * 1024;
 const activePhases = new Set<Phase>(["preparing", "dependencies", "downloading", "loading", "ready", "stopping"]);
 
@@ -26,7 +28,26 @@ export class AppManager {
     const file = join(options.state, "applications.json");
     if (existsSync(file)) for (const row of JSON.parse(readFileSync(file, "utf8")) as Entry[]) if (getRecipe(row.id)) this.entries.set(row.id, {...row, phase: row.desired || activePhases.has(row.phase) ? "stopping" : "stopped"});
   }
-  list() { return catalog.map(({source: _source, made, ...recipe}) => ({...recipe, made: made !== undefined, ...(this.entries.get(recipe.id) ?? {phase: "stopped", installed: false}), active_requests: this.running.get(recipe.id)?.active ?? 0})); }
+  list() {
+    return catalog.map(({source: _source, made, ...recipe}) => {
+      const runtime = this.running.get(recipe.id);
+      return {...recipe, made: made !== undefined, ...(this.entries.get(recipe.id) ?? {phase: "stopped", installed: false}), active_requests: runtime?.active ?? 0,
+        ...(runtime?.device ? {device: runtime.device, ...(runtime.reason ? {device_reason: runtime.reason} : {})} : {})};
+    });
+  }
+  /** GPU memory held by running applications that were given the GPU. */
+  gpuReservation(except?: string) { return [...this.running].filter(([id, runtime]) => id !== except && runtime.gpu).reduce((sum, [id]) => sum + vramFor(getRecipe(id)!), 0); }
+  private async reportVRAM() { await (this.options.reportVRAM?.(this.gpuReservation()) ?? Promise.resolve()).catch(error => console.error("Application GPU memory report failed:", error instanceof Error ? error.message : error)); }
+  /** GPU when the host has one and the app's memory fits beside the models; otherwise CPU, with the reason. */
+  async placement(recipe: Recipe): Promise<Placement> {
+    if (vramFor(recipe) === 0) return {gpu: false, reason: "no-framework"};
+    if (!this.options.gpu) return {gpu: false, reason: "no-gpu"};
+    const state = await this.options.modelState();
+    if (state.gpu_error || !state.gpu?.memory_total_mib || state.gpu.shared_memory) return {gpu: false, reason: "no-gpu"};
+    const models = state.deployments.filter(row => ["installing", "starting", "ready", "stopping", "unhealthy"].includes(row.phase)).reduce((sum, row) => sum + (row.vram_mib ?? 0), 0);
+    const budget = state.budget_mib ?? state.gpu.memory_total_mib - 1536;
+    return models + this.gpuReservation(recipe.id) + vramFor(recipe) <= budget ? {gpu: true} : {gpu: false, reason: "gpu-full"};
+  }
   exclusive<T>(work: () => Promise<T>): Promise<T> {
     const result = this.serial.then(work); this.serial = result.catch(() => {}); return result;
   }
@@ -66,7 +87,7 @@ export class AppManager {
         try { await this.options.engine.stop(id); } catch { /* Keep the reservation until operator recovery if cleanup fails. */
           this.phase(id, "stopping", "無法確認容器已停止，請重試停止操作。"); return;
         }
-        this.running.delete(id);
+        this.running.delete(id); await this.reportVRAM();
         if (!controller.signal.aborted && !this.closing) this.phase(id, "error", error instanceof Error ? error.message : "啟動失敗，請重試。");
       });
       this.attempts.set(id, {controller, task}); return {...entry};
@@ -81,7 +102,8 @@ export class AppManager {
       this.entries.get(id)!.installed = true; this.save();
     }
     this.phase(id, "loading");
-    const runtime = await this.options.engine.start(recipe, randomBytes(32).toString("hex"), signal); this.running.set(id, runtime);
+    const runtime = await this.options.engine.start(recipe, randomBytes(32).toString("hex"), signal, await this.placement(recipe)); this.running.set(id, runtime);
+    await this.reportVRAM();
     const deadline = Date.now() + 5 * 60_000;
     while (Date.now() < deadline && !signal.aborted && !this.closing) {
       if (await this.options.engine.ready(id, runtime)) { signal.throwIfAborted(); this.phase(id, "ready"); return; }
@@ -95,7 +117,7 @@ export class AppManager {
       if ((this.running.get(id)?.active ?? 0) > 0) throw new Error("應用正在處理請求，請完成後再停止。");
       row.desired = false; this.phase(id, "stopping");
       const attempt = this.attempts.get(id); attempt?.controller.abort();
-      await attempt?.task; await this.options.engine.stop(id); this.running.delete(id); this.attempts.delete(id);
+      await attempt?.task; await this.options.engine.stop(id); this.running.delete(id); this.attempts.delete(id); await this.reportVRAM();
       if (uninstall) { await this.options.engine.uninstall(id); this.entries.delete(id); this.save(); }
       else this.phase(id, "stopped");
     });
@@ -118,6 +140,7 @@ export class AppManager {
       catch { this.phase(row.id, "stopping", "請確認應用執行環境後重試停止。"); }
     }
     this.restoring = false;
+    await this.reportVRAM();
     if (this.closing) return;
     for (const row of recoverable) if (row.desired && row.installed) await this.start(row.id).catch(error => this.phase(row.id, "error", error instanceof Error ? error.message : "請稍後重試啟動。"));
   }
@@ -133,10 +156,12 @@ export class AppManager {
         if (failed >= 3) await this.exclusive(async () => {
           if (this.running.get(id) !== runtime || this.entries.get(id)?.phase !== "ready") return;
           this.phase(id, "stopping");
-          try { await this.options.engine.stop(id); this.running.delete(id); this.phase(id, "error", "應用服務已中斷，請重新啟動。"); }
+          try { await this.options.engine.stop(id); this.running.delete(id); await this.reportVRAM(); this.phase(id, "error", "應用服務已中斷，請重新啟動。"); }
           catch { this.phase(id, "stopping", "無法確認容器已停止，請重試停止操作。"); }
         });
       }
+      // The model service keeps the figure in memory: repeat it so a restart of that service relearns it.
+      await this.reportVRAM();
     } finally { this.reconciling = false; }
   }
   async close() {

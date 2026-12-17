@@ -18,7 +18,7 @@ def create(data):
     options = rt.SessionOptions()
     options.intra_op_num_threads = 4
     options.inter_op_num_threads = 1
-    model = rt.InferenceSession(hf_hub_download(REPO, "isnetis.onnx", revision=REVISION, local_files_only=True), sess_options=options, providers=["CPUExecutionProvider"])
+    model = rt.InferenceSession(hf_hub_download(REPO, "isnetis.onnx", revision=REVISION, local_files_only=True), sess_options=options)
     def remove(image):
         if image is None or image.ndim != 3 or image.shape[2] != 3 or image.shape[0] * image.shape[1] > 16_000_000:
             raise gr.Error("Upload an RGB image up to 16 megapixels.")
@@ -34,7 +34,7 @@ def create(data):
         return np.repeat(alpha[:, :, None], 3, axis=2), np.dstack([image, alpha])
     remove(np.zeros([32, 32, 3], dtype=np.uint8))
     with gr.Blocks(title="Anime Remove Background", delete_cache=(300, 3600)) as demo:
-        gr.Markdown("# Anime Remove Background\nRemove illustration backgrounds and download a transparent PNG. Runs locally on CPU.\n\nBased on [SkyTNT's Space](https://huggingface.co/spaces/skytnt/anime-remove-background), Apache-2.0 license.")
+        gr.Markdown("# Anime Remove Background\nRemove illustration backgrounds and download a transparent PNG. Runs locally.\n\nBased on [SkyTNT's Space](https://huggingface.co/spaces/skytnt/anime-remove-background), Apache-2.0 license.")
         source = gr.Image(label="Input image", type="numpy", image_mode="RGB")
         button = gr.Button("Remove background", variant="primary")
         with gr.Row():

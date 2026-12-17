@@ -23,6 +23,8 @@ if __name__ == "__main__":
     if args.operation == "serve":
         os.environ["HF_HUB_OFFLINE"] = "1"
         os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    import accelerator
+    accelerator.install()
     module = __import__(args.worker)
     if args.worker in ("pipeline", "original"):
         import json
@@ -47,7 +49,9 @@ if __name__ == "__main__":
             return await call_next(request)
         @app.get("/health")
         def health():
-            return {"ready": True}
+            return {"ready": True, **accelerator.status()}
+        import guard
+        guard.install(accelerator.enabled())
         demo = demo.queue(max_size=8, default_concurrency_limit=1)
         import kit
         kit.mount_fonts(app)
