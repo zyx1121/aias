@@ -318,8 +318,9 @@ func TestIdleApplicationsYieldTheGPUToAModel(t *testing.T) {
 	m.gpu.Used, m.gpu.Free = 1024+3072, 10240-1024-3072
 	m.mu.Unlock()
 	p, _ := m.Plan("sd-turbo")
-	if !p.CanFit || !p.YieldApps || len(p.Evict) != 1 || p.Evict[0] != "qwen35" {
-		t.Fatalf("idle applications should yield before the plan gives up: %+v", p)
+	// Stopping qwen35 frees 4608 MiB; the measured free memory still lacks 512 MiB.
+	if !p.CanFit || !p.YieldApps || len(p.Evict) != 1 || p.Evict[0] != "qwen35" || p.YieldMiB != 512 {
+		t.Fatalf("idle applications should yield only what the model still lacks: %+v", p)
 	}
 	m.SetApplicationVRAM(0)
 	m.mu.Lock()
@@ -328,6 +329,44 @@ func TestIdleApplicationsYieldTheGPUToAModel(t *testing.T) {
 	p, _ = m.Plan("sd-turbo")
 	if p.YieldApps {
 		t.Fatalf("no applications hold the GPU: %+v", p)
+	}
+}
+
+func TestApplicationsYieldBeforeAModelStops(t *testing.T) {
+	m := testManager(t, &fakeDriver{})
+	addDeployment(m, "qwen35", "ready")
+	m.SetApplicationVRAM(3072)
+	m.mu.Lock()
+	m.gpu.Used, m.gpu.Free = 1024+3072+4608, 10240-1024-3072-4608
+	m.mu.Unlock()
+	small, _ := m.recipeByID("qwen35-small")
+	p, _ := m.Plan("qwen35-small")
+	// Budget 8704 MiB, reserved 7680 MiB: the model lacks its size minus 1024 MiB, which the apps can give.
+	if !p.CanFit || p.Fits || !p.YieldApps || len(p.Evict) != 0 || p.YieldMiB != small.VRAM-1024 {
+		t.Fatalf("idle applications should move to CPU before qwen35 stops: %+v", p)
+	}
+	// The start plans without the applications: before they give memory back, it stops the model instead.
+	addDeployment(m, "qwen35-small", "stopped")
+	j, err := m.Start("qwen35-small", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, m, j); got.State != "error" {
+		t.Fatalf("a start must not count on memory the applications have not given back: %+v", got)
+	}
+	// The gateway moved enough apps to CPU: the start fits with qwen35 still running.
+	m.SetApplicationVRAM(3072 - p.YieldMiB)
+	j, err = m.Start("qwen35-small", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, m, j); got.State != "done" {
+		t.Fatalf("the start should fit after the applications yield: %+v", got)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.deployments["qwen35"].Phase != "ready" {
+		t.Fatalf("qwen35 should keep running: %s", m.deployments["qwen35"].Phase)
 	}
 }
 

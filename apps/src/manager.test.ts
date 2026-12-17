@@ -279,3 +279,23 @@ test("apps that just yielded the GPU stay on CPU while the model starts", async 
   await f.manager.reconcile();
   assert.deepEqual(f.placements, [true, false]);
 });
+
+test("a model takes only as many idle apps as it needs, least recently used first", async t => {
+  const f = gpuFixture(t);
+  await f.manager.restore();
+  for (const id of ["magicprompt", "anime-background", "prompt-extend-fc1b2245"]) {
+    await f.manager.start(id); await until(() => f.manager.entries.get(id)?.phase === "ready");
+  }
+  assert.equal(f.manager.gpuReservation(), 3072);
+  // magicprompt and prompt-extend computed recently; anime-background never did.
+  (await f.manager.gpuTurn("magicprompt", new AbortController().signal))();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  (await f.manager.gpuTurn("prompt-extend-fc1b2245", new AbortController().signal, 5000))();
+  const freed = await f.manager.exclusive(() => f.manager.yieldGPU(1500));
+  assert.equal(freed, 2048);
+  const device = (id: string) => f.manager.list().find(app => app.id === id)?.device_reason;
+  assert.equal(device("anime-background"), "gpu-full");
+  assert.equal(device("magicprompt"), "gpu-full");
+  assert.equal(device("prompt-extend-fc1b2245"), undefined);
+  assert.equal(f.manager.gpuReservation(), 1024);
+});
