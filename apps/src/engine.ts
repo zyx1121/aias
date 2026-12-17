@@ -23,6 +23,10 @@ export interface Engine {
 export type ModelRoute = {url: string; name: string; network?: string; extra?: Record<string, unknown>; key: () => Promise<string>};
 export type DockerOptions = {root: string; distro?: string; image: string; model?: ModelRoute};
 const owner = "tw.zyx.aias.application";
+/** aias-apps:sha-<commit> is the CUDA image, aias-apps:sha-<commit>-cpu the CPU image that the MSI carries. */
+export const applicationImage = /^aias-apps:(sha-[a-f0-9]{40}(-cpu)?|development)$/;
+/** The CPU image never asks for the GPU: it has no CUDA builds to use it with. */
+export const cpuImage = (image: string) => image.endsWith("-cpu");
 const name = (id: string) => `aias-app-${id}`;
 /** The line that names the error, for operators: not the traceback frames that follow it. */
 export const failureLine = (text: string) => {
@@ -33,7 +37,7 @@ export const failureLine = (text: string) => {
 export class DockerEngine implements Engine {
   private prepared?: Promise<void>;
   constructor(readonly options: DockerOptions) {
-    if (!/^aias-apps:(sha-[a-f0-9]{40}|development)$/.test(options.image)) throw new Error("Invalid application image tag");
+    if (!applicationImage.test(options.image)) throw new Error("Invalid application image tag");
   }
   private command(args: string[], signal?: AbortSignal, input?: string, timeout = 20 * 60_000, environment: Record<string, string> = {}): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -67,6 +71,9 @@ export class DockerEngine implements Engine {
     this.prepared ??= (async () => {
       await this.command(["info"], undefined, undefined, 30000);
       try { await this.command(["image", "inspect", this.options.image], undefined, undefined, 10000); return; } catch { /* Load the exact packaged image on first installation. */ }
+      // The MSI carries only the CPU image. The CUDA image is fetched by scripts/install-apps.ps1.
+      const packaged = readFileSync(join(this.options.root, "runtime-image-tag.txt"), "utf8").trim();
+      if (packaged !== this.options.image) throw new Error("應用執行環境尚未下載，請重新執行安裝。");
       const archive = join(this.options.root, "runtime-image.tar.gz");
       const expected = readFileSync(join(this.options.root, "runtime-image.sha256"), "utf8").trim().split(/\s+/)[0];
       const hash = createHash("sha256"); for await (const chunk of createReadStream(archive)) hash.update(chunk);

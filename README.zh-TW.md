@@ -8,7 +8,7 @@
 
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white)](server)
 [![Windows](https://img.shields.io/badge/Windows-11%20x64-0078D4?style=flat-square&logo=windows&logoColor=white)](installer)
-[![Release](https://img.shields.io/badge/release-0.4.0--dev.2-6B7280?style=flat-square)](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.2)
+[![Release](https://img.shields.io/badge/release-0.4.0--dev.3-6B7280?style=flat-square)](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.3)
 [![Private](https://img.shields.io/badge/repo-private-6B7280?style=flat-square)](#limits)
 
 [English](README.md) | **繁體中文** | [简体中文](README.zh-CN.md)
@@ -17,7 +17,7 @@
 
 ```json
 GET /health
-{"backend":"go","ok":true,"version":"0.4.0-dev.2"}
+{"backend":"go","ok":true,"version":"0.4.0-dev.3"}
 ```
 
 AIAS 把一台 NVIDIA 或 Intel 的 Windows 電腦變成本機模型主機。你瀏覽 Hugging Face 模型、查看資源計畫，模型就緒後打開對話、圖片或音訊工作區。同樣的模型也透過需要驗證的 HTTP endpoint 與 MCP 提供。精選的 Spaces 會安裝成獨立的本機應用程式，各有自己的網頁介面。
@@ -32,7 +32,7 @@ AIAS 把一台 NVIDIA 或 Intel 的 Windows 電腦變成本機模型主機。你
 
 ## 快速開始
 
-從 [Releases](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.2) 下載 `aias-0.4.0-dev.2-x64.msi`，在有支援的 NVIDIA 或 Intel GPU 的 Windows 11 x64 上以系統管理員執行。從開始選單打開 **AIAS**，商店會在 `http://127.0.0.1:11402` 開啟。用開發帳號 `user` / `user` 登入。
+從 [Releases](https://github.com/zyx1121/aias/releases/tag/v0.4.0-dev.3) 下載 `aias-0.4.0-dev.3-x64.msi`，在有支援的 NVIDIA 或 Intel GPU 的 Windows 11 x64 上以系統管理員執行。從開始選單打開 **AIAS**，商店會在 `http://127.0.0.1:11402` 開啟。用開發帳號 `user` / `user` 登入。
 
 [docs/install.md](docs/install.md) 說明無人值守安裝、WSL、升級、移除與節點設定。
 
@@ -56,7 +56,7 @@ curl https://qwen35.nvidia.aias.zyx.tw/v1/chat/completions \
 | 設定 | 用途 | 預設 |
 |------|------|------|
 | `AIAS_PUBLIC_DOMAIN` | 節點主機名稱與模型子網域 | 只限本機存取 |
-| `AIAS_IMAGE` | 服務 image，或不可變的 `sha-<commit>` tag | `aias-server:0.4.0-dev.2` |
+| `AIAS_IMAGE` | 服務 image，或不可變的 `sha-<commit>` tag | `aias-server:0.4.0-dev.3` |
 | `AIAS_ADMIN_USERNAME`、`AIAS_ADMIN_PASSWORD` | 第一個帳號 | `user` / `user` |
 | `AIAS_CATALOG_SCAN` | 設為 `off` 停止自動掃描目錄 | 開啟 |
 

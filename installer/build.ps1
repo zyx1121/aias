@@ -1,7 +1,11 @@
-param([string]$Version = '0.4.0-dev.2', [string]$MsiVersion = '0.4.2', [string]$Wix = 'wix', [string]$Payload = "$PSScriptRoot\payload")
+param([string]$Version = '0.4.0-dev.3', [string]$MsiVersion = '0.4.3', [string]$Wix = 'wix', [string]$Payload = "$PSScriptRoot\payload")
 $ErrorActionPreference = 'Stop'
 $Payload = (Resolve-Path $Payload).Path
 if (-not (Test-Path "$Payload\AIAS.exe") -or -not (Test-Path "$Payload\server-image.tar.gz")) { throw 'Build the Linux image and Windows launcher on the development VM first.' }
+# A cabinet file must stay under 2 GB: the CUDA application image is fetched at setup instead (scripts/package-application-images.sh).
+$runtime = Get-Item "$Payload\apps\runtime-image.tar.gz" -ErrorAction SilentlyContinue
+if ($runtime -and $runtime.Length -ge 2GB) { throw 'The packaged application image must be the CPU image, under 2 GB.' }
+if (-not (Test-Path "$Payload\apps\runtime-image-cuda.json")) { Write-Warning 'No CUDA image manifest: NVIDIA hosts will run applications on CPU.' }
 Copy-Item "$Payload\AIAS.exe" "$Payload\AIAS-Setup.exe" -Force
 $out = Join-Path $PSScriptRoot 'Output'
 New-Item -ItemType Directory -Force $out | Out-Null
