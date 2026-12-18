@@ -20,9 +20,8 @@ test("models and installed applications share ready-first ordering without unins
   assert.deepEqual(rows.map(row => row.id), ["ready-model", "ready-app", "stopped-model", "stopped-app", "loading-app", "failed-app"]);
   assert.equal(rows[1].kind, "application");
 });
-test("a running app says GPU or CPU, and why CPU", () => {
-  assert.equal(deviceLabel({phase: "ready", device: "gpu"}), "用顯示卡");
-  assert.equal(deviceLabel({phase: "ready", device: "cpu", device_reason: "gpu-full"}), "用 CPU（顯示卡記憶體被模型占滿）");
-  assert.equal(deviceLabel({phase: "ready", device: "cpu", device_reason: "unknown"}), "用 CPU");
+test("a running app says only GPU or CPU", () => {
+  assert.equal(deviceLabel({phase: "ready", device: "gpu"}), "GPU");
+  assert.equal(deviceLabel({phase: "ready", device: "cpu", device_reason: "gpu-full"}), "CPU");
   assert.equal(deviceLabel({phase: "stopped", device: "gpu"}), "");
 });

@@ -172,7 +172,7 @@ export function StoreApp() {
   const managed = installedItems(orderDeployments(status?.deployments ?? []), applications ?? []);
   const appActions = {busy, onStart: (app: Application) => { void startApplication(app); }, onStop: (id: string) => { void action(() => post(`apps/${id}/stop`)); }, onUninstall: uninstallApplication};
   const current = views[view];
-  return <TaskShell title={current.title} centered={!authenticated} lang="zh-TW" wide actions={<>
+  return <TaskShell title={current.title} centered={!authenticated} fill={!!authenticated && view === "chat"} lang="zh-TW" wide actions={<>
     {authenticated && (Object.entries(views) as [View, typeof views[View]][]).map(([id, item]) => <button key={id} type="button" className={cornerLink} aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>{item.title}</button>)}
   </>}>
     {error && <div role="alert" className="mb-6 flex items-start justify-between gap-4 rounded-xl border p-4 text-sm"><p className="min-w-0 break-words">{error}</p><Button variant="ghost" size="icon-sm" aria-label="關閉訊息" onClick={() => setError("")}><X /></Button></div>}

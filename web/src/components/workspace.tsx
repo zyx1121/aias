@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -21,18 +21,20 @@ export function Workspace({ status, recipes, mode, preferredModel, request, onSt
   const model = models.find(d => d.alias === selected) ?? models[0];
   const active = model && status?.jobs.some(job => job.alias === model.alias && job.state === "running" && ["install", "start"].includes(job.kind));
   const preparing = active || (model && ["queued", "installing", "starting"].includes(model.phase));
-  return <section className="space-y-6">
-    <div className="flex flex-wrap items-center justify-end gap-4">
-      {model && <NativeSelect aria-label="使用的模型" value={model.alias} onChange={e => setSelection({ request, mode, selected: e.target.value })} className="max-w-full">{models.map(d => <NativeSelectOption key={d.alias} value={d.alias}>{d.title}{!d.ready ? `（${phaseLabels[d.phase] ?? "準備中"}）` : ""}</NativeSelectOption>)}</NativeSelect>}
-    </div>
-    {model && !model.ready && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/40 p-4 text-sm" role="status"><p>{preparing ? "模型準備中，可以先輸入內容，就緒後即可送出。" : "模型尚未啟動，輸入內容會保留。"}</p>{!preparing && <Button size="sm" variant="outline" onClick={onModels}>前往模型</Button>}</div>}
-    {!model ? <div className="rounded-xl border border-dashed px-5 py-16 text-center"><h2 className="text-2xl font-medium">準備好就能開始</h2><p className="mt-3 text-sm text-muted-foreground">先啟動支援{modes.find(m => m.id === mode)?.label}的模型。</p><Button className="mt-6" variant="outline" onClick={onStore}>前往商店</Button></div> : mode === "chat" ? <Chat key={model.alias} model={model} /> : <Generator key={`${mode}-${model.alias}`} mode={mode} model={model} jobs={status?.jobs ?? []} onRefresh={onRefresh} />}
+  const picker = model && <NativeSelect aria-label="使用的模型" value={model.alias} onChange={e => setSelection({ request, mode, selected: e.target.value })} className="max-w-full">{models.map(d => <NativeSelectOption key={d.alias} value={d.alias}>{d.title}{!d.ready ? `（${phaseLabels[d.phase] ?? "準備中"}）` : ""}</NativeSelectOption>)}</NativeSelect>;
+  return <section className={mode === "chat" ? "flex min-h-0 flex-1 flex-col gap-4" : "space-y-6"}>
+    {mode !== "chat" && <div className="flex flex-wrap items-center justify-end gap-4">{picker}</div>}
+    {model && !model.ready && <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/40 p-4 text-sm" role="status"><p>{preparing ? "模型準備中" : "模型尚未啟動"}</p>{!preparing && <Button size="sm" variant="outline" onClick={onModels}>前往模型</Button>}</div>}
+    {!model ? <div className="rounded-xl border border-dashed px-5 py-16 text-center"><h2 className="text-2xl font-medium">準備好就能開始</h2><p className="mt-3 text-sm text-muted-foreground">先啟動支援{modes.find(m => m.id === mode)?.label}的模型。</p><Button className="mt-6" variant="outline" onClick={onStore}>前往商店</Button></div> : mode === "chat" ? <Chat key={model.alias} model={model} picker={picker} /> : <Generator key={`${mode}-${model.alias}`} mode={mode} model={model} jobs={status?.jobs ?? []} onRefresh={onRefresh} />}
   </section>;
 }
 
 type Message = { role: "user" | "assistant"; text: string; image?: string; reasoning?: string };
 
-function Chat({ model }: { model: WorkspaceModel }) {
+/** Model output never loads images by itself: an image becomes a link the reader opens. */
+const markdownParts = { img: ({ src, alt }: { src?: string | Blob; alt?: string }) => typeof src === "string" && /^https?:/.test(src) ? <a href={src} target="_blank" rel="noopener noreferrer" className="underline">{alt || src}</a> : <span>{alt}</span> };
+
+function Chat({ model, picker }: { model: WorkspaceModel; picker: ReactNode }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [prompt, setPrompt] = useState("");
   const [reference, setReference] = useState("");
@@ -40,15 +42,19 @@ function Chat({ model }: { model: WorkspaceModel }) {
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState("");
   const controller = useRef<AbortController | null>(null);
-  const end = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  // Follow new text while the reader is at the bottom; stay put once they scroll up.
+  const pinned = useRef(true);
+  const follow = () => { const el = list.current; if (el && pinned.current) el.scrollTop = el.scrollHeight; };
   useEffect(() => () => controller.current?.abort(), []);
-  useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [messages]);
+  useLayoutEffect(follow, [messages, busy]);
+  useEffect(() => { const el = list.current; if (!el || !window.ResizeObserver) return; const observer = new ResizeObserver(follow); observer.observe(el); return () => observer.disconnect(); }, []);
 
   async function submit() {
     if (!model.ready || !prompt.trim() || busy) return;
     const history: Message[] = [...messages, { role: "user", text: prompt.trim(), image: reference || undefined }];
     setMessages([...history, { role: "assistant", text: "" }]);
-    setPrompt(""); setReference(""); setBusy(true); setError("");
+    setPrompt(""); setReference(""); setBusy(true); setError(""); pinned.current = true;
     const abort = new AbortController(); controller.current = abort;
     let text = "", reasoning = "";
     try {
@@ -84,16 +90,16 @@ function Chat({ model }: { model: WorkspaceModel }) {
     } finally { setBusy(false); controller.current = null; }
   }
 
-  return <div className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{model.capabilities.map(c => capabilityLabels[c] || c).join("、")}</p><div className="flex gap-1"><Button size="sm" variant={thinking ? "secondary" : "ghost"} aria-pressed={thinking} disabled={busy} onClick={() => setThinking(!thinking)}>深入思考</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => { setMessages([]); setError(""); }}><Plus />新對話</Button></div></div>
-    <div className="min-h-64 max-h-[55svh] space-y-7 overflow-y-auto overscroll-contain rounded-xl border p-4 sm:p-6" aria-live="polite" aria-busy={busy}>
+  return <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3"><div className="min-w-0 flex-1">{picker}</div><div className="flex gap-1"><Button size="sm" variant={thinking ? "secondary" : "ghost"} aria-pressed={thinking} disabled={busy} onClick={() => setThinking(!thinking)}>深入思考</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => { setMessages([]); setError(""); }}><Plus />新對話</Button></div></div>
+    <div ref={list} onScroll={e => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; }} className="min-h-0 flex-1 space-y-7 overflow-y-auto overscroll-contain rounded-xl border p-4 sm:p-6" aria-live="polite" aria-busy={busy}>
       {!messages.length && <div className="py-14 text-center"><h2 className="text-2xl font-medium">想聊些什麼？</h2><p className="mt-3 text-sm text-muted-foreground">與 {model.title} 開始對話。</p></div>}
-      {messages.map((m, i) => <article key={i} className="space-y-3"><p className="text-xs font-medium text-muted-foreground">{m.role === "user" ? "你" : model.title}</p>{m.image && <Image src={m.image} alt="你上傳的圖片" width={256} height={256} unoptimized className="max-h-56 w-auto rounded-lg object-contain" />}{m.reasoning && <details className="rounded-lg border px-3 py-2 text-sm text-muted-foreground"><summary className="cursor-pointer">思考過程</summary><div className="markdown mt-3"><Markdown remarkPlugins={[remarkGfm]}>{m.reasoning}</Markdown></div></details>}<div className="markdown break-words text-sm"><Markdown remarkPlugins={[remarkGfm]}>{m.text}</Markdown></div>{busy && i === messages.length - 1 && !m.text && <LoaderCircle className="size-4 animate-spin" aria-label="模型正在回應" />}</article>)}<div ref={end} />
+      {messages.map((m, i) => <article key={i} className="space-y-3"><p className="text-xs font-medium text-muted-foreground">{m.role === "user" ? "你" : model.title}</p>{m.image && <Image src={m.image} alt="你上傳的圖片" width={256} height={256} unoptimized className="max-h-56 w-auto rounded-lg object-contain" />}{m.reasoning && <details className="rounded-lg border px-3 py-2 text-sm text-muted-foreground"><summary className="cursor-pointer">思考過程</summary><div className="markdown mt-3"><Markdown remarkPlugins={[remarkGfm]} components={markdownParts}>{m.reasoning}</Markdown></div></details>}<div className="markdown break-words text-sm"><Markdown remarkPlugins={[remarkGfm]} components={markdownParts}>{m.text}</Markdown></div>{busy && i === messages.length - 1 && !m.text && <LoaderCircle className="size-4 animate-spin" aria-label="模型正在回應" />}</article>)}
     </div>
-    {error && <p role="alert" className="text-sm">{error}</p>}
-    <form onSubmit={e => { e.preventDefault(); void submit(); }} className="space-y-3 rounded-xl border p-3">
+    {error && <p role="alert" className="shrink-0 text-sm">{error}</p>}
+    <form onSubmit={e => { e.preventDefault(); void submit(); }} className="shrink-0 space-y-3 rounded-xl border p-3">
       {reference && <div className="flex items-center gap-3"><Image src={reference} alt="待送出的圖片" width={64} height={64} unoptimized className="size-16 rounded-lg object-cover" /><Button variant="ghost" size="icon-sm" aria-label="移除圖片" onClick={() => setReference("")}><X /></Button></div>}
-      <Textarea aria-label="訊息" placeholder="輸入訊息…" value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }} rows={3} disabled={busy} className="resize-none border-0 shadow-none focus-visible:ring-0" />
+      <Textarea aria-label="訊息" placeholder="輸入訊息…" value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }} rows={2} disabled={busy} className="max-h-40 resize-none border-0 shadow-none focus-visible:ring-0" />
       <div className="flex items-center justify-between gap-3">{model.capabilities.includes("vision") ? <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"><ImagePlus className="size-4" />附加圖片<input type="file" accept="image/png,image/jpeg" className="sr-only" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if (file) void fileDataURL(file).then(setReference).catch(e => setError(errorMessage(e))); e.target.value = ""; }} /></label> : <span className="text-xs text-muted-foreground">Shift + Enter 換行</span>}{busy ? <Button type="button" size="sm" variant="outline" onClick={() => controller.current?.abort()}><Square />停止顯示</Button> : <Button type="submit" size="icon" disabled={!model.ready || !prompt.trim()} aria-label={model.ready ? "送出訊息" : "等待模型就緒"}><ArrowUp /></Button>}</div>
     </form>
   </div>;
