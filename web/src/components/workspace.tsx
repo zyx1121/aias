@@ -24,7 +24,7 @@ export function Workspace({ status, recipes, mode, preferredModel, request, onSt
   const picker = model && <NativeSelect aria-label="使用的模型" value={model.alias} onChange={e => setSelection({ request, mode, selected: e.target.value })} className="max-w-full">{models.map(d => <NativeSelectOption key={d.alias} value={d.alias}>{d.title}{!d.ready ? `（${phaseLabels[d.phase] ?? "準備中"}）` : ""}</NativeSelectOption>)}</NativeSelect>;
   return <section className={mode === "chat" ? "flex min-h-0 flex-1 flex-col gap-4" : "space-y-6"}>
     {mode !== "chat" && <div className="flex flex-wrap items-center justify-end gap-4">{picker}</div>}
-    {model && !model.ready && <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/40 p-4 text-sm" role="status"><p>{preparing ? "模型準備中，可以先輸入內容，就緒後即可送出。" : "模型尚未啟動，輸入內容會保留。"}</p>{!preparing && <Button size="sm" variant="outline" onClick={onModels}>前往模型</Button>}</div>}
+    {model && !model.ready && <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/40 p-4 text-sm" role="status"><p>{preparing ? "模型準備中" : "模型尚未啟動"}</p>{!preparing && <Button size="sm" variant="outline" onClick={onModels}>前往模型</Button>}</div>}
     {!model ? <div className="rounded-xl border border-dashed px-5 py-16 text-center"><h2 className="text-2xl font-medium">準備好就能開始</h2><p className="mt-3 text-sm text-muted-foreground">先啟動支援{modes.find(m => m.id === mode)?.label}的模型。</p><Button className="mt-6" variant="outline" onClick={onStore}>前往商店</Button></div> : mode === "chat" ? <Chat key={model.alias} model={model} picker={picker} /> : <Generator key={`${mode}-${model.alias}`} mode={mode} model={model} jobs={status?.jobs ?? []} onRefresh={onRefresh} />}
   </section>;
 }
