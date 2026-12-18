@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardActions, CardContent } from "@/components/ui/card";
 import { Applications } from "@/components/applications";
 import type { Application } from "@/lib/applications";
-import { availabilityLabels, compatibilityMessage, hubCompatibility, orderHubModels, orderRecipes } from "@/lib/catalog-order";
+import { availabilityLabels, compatibilityMessage, hubCompatibility, orderHubModels, orderRecipes, searchAfterEdit } from "@/lib/catalog-order";
 import { api, post, capabilityLabels, errorMessage, mib, phaseLabels, type HubModel, type Recipe, type Status } from "@/lib/api";
 
 const categories = [
@@ -44,7 +44,7 @@ export function CatalogBrowser({ applications, onStartApp, onStopApp, onUninstal
   return <section className="space-y-8" aria-label="AI App Store">
     <div className="space-y-4">
       <form className="flex gap-2" role="search" onSubmit={event => { event.preventDefault(); setQuery(draft.trim()); setVisibleCount(24); }}>
-        <Input aria-label="搜尋模型或應用" placeholder="搜尋模型或應用" maxLength={status?.gpu?.backend === "openvino" ? 151 : 160} value={draft} onChange={event => setDraft(event.target.value)} />
+        <Input aria-label="搜尋模型或應用" placeholder="搜尋模型或應用" maxLength={status?.gpu?.backend === "openvino" ? 151 : 160} value={draft} onChange={event => { const next = searchAfterEdit(event.target.value, query); setDraft(event.target.value); if (next !== query) { setQuery(next); setVisibleCount(24); } }} />
         <Button type="submit" variant="outline" aria-label="搜尋"><Search /></Button>
         {(query || draft) && <Button type="button" variant="ghost" aria-label="清除搜尋" onClick={() => { setDraft(""); setQuery(""); setVisibleCount(24); }}><X /></Button>}
       </form>
