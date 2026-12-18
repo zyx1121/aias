@@ -111,7 +111,7 @@ function Row({item, appActions, endpoint, onError, onUse, onPreview, onModelActi
     const app = item.app; const {busy, onStart, onStop} = appActions;
     title = app.title; busyState = applicationBusy(app); state = app.error ? applicationPhases.error : applicationPhases[app.phase] ?? app.phase;
     failure = app.error ?? "";
-    detail = [kind, app.made ? "你做的" : "", deviceLabel(app), mib(app.ram_mib)].filter(Boolean).join("，");
+    detail = [kind, deviceLabel(app), mib(app.ram_mib)].filter(Boolean).join("，");
     actions = <>
       {(app.installed || app.phase === "error") && !busyState && app.phase !== "ready" && <Button variant="ghost" size="icon-sm" className="pointer-coarse:-my-1.5 pointer-coarse:size-10" disabled={busy} aria-label={`移除 ${app.title}`} onClick={() => setRemoving(true)}><Trash2 /></Button>}
       
@@ -123,7 +123,7 @@ function Row({item, appActions, endpoint, onError, onUse, onPreview, onModelActi
   const running = item.kind === "model" ? item.model.ready : item.app.phase === "ready";
   return <div className="flex h-full flex-col gap-3">
     <div className="flex items-start gap-3">
-      <div className="min-w-0 flex-1"><h3 className="text-sm font-medium break-words">{title}</h3>{item.kind === "application" && !item.app.made && <a href={`https://huggingface.co/spaces/${item.app.space}`} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">{item.app.space.split("/")[0]}<ArrowUpRight className="size-3" /></a>}</div>
+      <div className="min-w-0 flex-1"><h3 className="text-sm font-medium break-words">{title}</h3>{item.kind === "application" && <a href={`https://huggingface.co/spaces/${item.app.space}`} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">{item.app.space.split("/")[0]}<ArrowUpRight className="size-3" /></a>}</div>
       <span className="flex shrink-0 items-center gap-1.5 pt-0.5 text-xs" role="status">{busyState ? <LoaderCircle className="size-3 motion-safe:animate-spin" /> : <span className={`size-2 rounded-full ${running ? "bg-foreground" : "border border-muted-foreground"}`} />}{state}</span>
     </div>
     {failure && <p className="break-words text-xs text-muted-foreground">{failure}</p>}

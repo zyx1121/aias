@@ -65,7 +65,7 @@ if ($Distro -eq 'aias' -and (Test-Path "$AppDir\apps\runtime-image-cuda.json")) 
     Write-Warning "powershell -NoProfile -ExecutionPolicy Bypass -File `"$AppDir\scripts\install-apps.ps1`" -Distro aias"
   }
 }
-# Keep settings added by hand (writer, model, gpu); setup owns only the keys below.
+# Keep settings added by hand (gpu); setup owns only the keys below.
 $file = "$data\applications.json"
 $config = [pscustomobject]@{}
 if (Test-Path $file) { Copy-Item $file "$file.bak" -Force; $config = Get-Content $file -Raw | ConvertFrom-Json }

@@ -16,12 +16,8 @@ export interface Engine {
   stop(id: string): Promise<void>;
   uninstall(id: string): Promise<void>;
   ready(id: string, runtime: Runtime): Promise<boolean>;
-  /** Build a made application's interface once with no network. Returns the error text, or "" when it loads. */
-  check?(source: string, signal?: AbortSignal): Promise<string>;
 }
-/** Where a made application's door sends chat requests. The key comes from the gateway at start time. */
-export type ModelRoute = {url: string; name: string; network?: string; extra?: Record<string, unknown>; key: () => Promise<string>};
-export type DockerOptions = {root: string; distro?: string; image: string; model?: ModelRoute};
+export type DockerOptions = {root: string; distro?: string; image: string};
 const owner = "tw.zyx.aias.application";
 /** aias-apps:sha-<commit> is the CUDA image, aias-apps:sha-<commit>-cpu the CPU image that the MSI carries. */
 export const applicationImage = /^aias-apps:(sha-[a-f0-9]{40}(-cpu)?|development)$/;
@@ -113,10 +109,6 @@ export class DockerEngine implements Engine {
     await this.remove(recipe.id, "-prepare");
     signal.throwIfAborted();
     if (recipe.worker === "original") { await this.prepareOriginal(recipe, signal); return; }
-    if (recipe.worker === "made") {
-      await this.command(["run", "--rm", "--interactive", "--network", "none", "--name", name(recipe.id) + "-prepare", ...this.limits(recipe), this.options.image, "prepare", "made", "--data", "/data"], signal, recipe.source ?? "", 120_000);
-      return;
-    }
     await this.command(["run", "--rm", "--name", name(recipe.id) + "-prepare", ...this.limits(recipe), this.options.image, "prepare", recipe.worker, "--data", "/data", ...this.specification(recipe)], signal);
   }
   private async network(id: string) {
@@ -137,13 +129,8 @@ export class DockerEngine implements Engine {
     await this.network(recipe.id);
     await this.command(["run", "--detach", "--name", name(recipe.id), ...this.limits(recipe), "--network", name(recipe.id), "--network-alias", "app", ...device, "--env", "AIAS_WORKER_SECRET", ...(recipe.worker === "original" ? ["--entrypoint", "/data/venv/bin/python", this.options.image, "/app/runtime.py"] : [this.options.image]), "serve", recipe.worker, "--data", "/data", "--port", "7860", ...this.specification(recipe)], signal, undefined, 20 * 60_000, {AIAS_WORKER_SECRET: secret});
     // The door is the only container that reaches both the store and the application.
-    const model = recipe.worker === "made" ? this.options.model : undefined;
-    const environment: Record<string, string> = model ? {AIAS_MODEL_URL: model.url, AIAS_MODEL_NAME: model.name, AIAS_MODEL_KEY: await model.key(), AIAS_MODEL_EXTRA: JSON.stringify(model.extra ?? {})} : {};
-    const modelArgs = model ? ["--model-listen", "8080"] : [];
-    const env = Object.keys(environment).flatMap(key => ["--env", key]);
-    await this.command(["run", "--detach", "--name", name(recipe.id) + "-door", "--label", `${owner}=${recipe.id}`, "--memory", "64m", "--memory-swap", "64m", "--cpus", "0.5", "--pids-limit", "32", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--publish", "127.0.0.1::7860", ...env, "--entrypoint", "python", this.options.image, "/app/door.py", "--listen", "7860", "--target", "app:7860", ...modelArgs], signal, undefined, 60_000, environment);
-    await this.command(["network", "connect", ...(model ? ["--alias", "store"] : []), name(recipe.id), name(recipe.id) + "-door"], signal, undefined, 30000);
-    if (model?.network) await this.command(["network", "connect", model.network, name(recipe.id) + "-door"], signal, undefined, 30000);
+    await this.command(["run", "--detach", "--name", name(recipe.id) + "-door", "--label", `${owner}=${recipe.id}`, "--memory", "64m", "--memory-swap", "64m", "--cpus", "0.5", "--pids-limit", "32", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--publish", "127.0.0.1::7860", "--entrypoint", "python", this.options.image, "/app/door.py", "--listen", "7860", "--target", "app:7860"], signal, undefined, 60_000);
+    await this.command(["network", "connect", name(recipe.id), name(recipe.id) + "-door"], signal, undefined, 30000);
     const info = await this.inspect(name(recipe.id) + "-door");
     const port = Number(info?.NetworkSettings?.Ports?.["7860/tcp"]?.[0]?.HostPort);
     if (!Number.isInteger(port) || port < 1024) throw new Error("無法取得應用連線埠。");
@@ -166,21 +153,6 @@ export class DockerEngine implements Engine {
       }
       return false;
     }
-  }
-  check(source: string, signal?: AbortSignal): Promise<string> {
-    // Same limits as a running app, no volume and no network. The writer sees the error text once.
-    const args = ["run", "--rm", "--interactive", "--network", "none", "--label", `${owner}=check`, "--memory", "1024m", "--memory-swap", "1024m", "--cpus", "1", "--pids-limit", "128", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m", this.options.image, "check", "made", "--data", "/tmp/data"];
-    return new Promise(resolve => {
-      const command = this.options.distro ? "wsl.exe" : "docker";
-      const prefix = this.options.distro ? ["--distribution", this.options.distro, "--user", "root", "--exec", "docker"] : [];
-      const child = spawn(command, [...prefix, ...args], {windowsHide: true, signal, stdio: ["pipe", "pipe", "pipe"]});
-      let errors = ""; const timer = setTimeout(() => child.kill(), 120_000);
-      child.stderr.on("data", data => { errors = (errors + data.toString()).slice(-3000); });
-      child.stdout.resume();
-      child.once("error", () => { clearTimeout(timer); resolve("The check could not start."); });
-      child.once("close", code => { clearTimeout(timer); resolve(code === 0 ? "" : errors.trim() || `The app exited with code ${code}.`); });
-      child.stdin.on("error", () => {}); child.stdin.end(source);
-    });
   }
   async stop(id: string) {
     await this.remove(id, "-prepare"); await this.remove(id, "-prepare-door"); await this.remove(id, "-door"); await this.remove(id);

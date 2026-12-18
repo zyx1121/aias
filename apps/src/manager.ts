@@ -41,9 +41,9 @@ export class AppManager {
     if (existsSync(file)) for (const row of JSON.parse(readFileSync(file, "utf8")) as Entry[]) if (getRecipe(row.id)) this.entries.set(row.id, {...row, phase: row.desired || activePhases.has(row.phase) ? "stopping" : "stopped"});
   }
   list() {
-    return catalog.map(({source: _source, made, ...recipe}) => {
+    return catalog.map(recipe => {
       const runtime = this.running.get(recipe.id);
-      return {...recipe, made: made !== undefined, ...(this.entries.get(recipe.id) ?? {phase: "stopped", installed: false}), active_requests: runtime?.active ?? 0,
+      return {...recipe, ...(this.entries.get(recipe.id) ?? {phase: "stopped", installed: false}), active_requests: runtime?.active ?? 0,
         ...(runtime?.device ? {device: runtime.device, ...(runtime.reason ? {device_reason: runtime.reason} : {})} : {})};
     });
   }
