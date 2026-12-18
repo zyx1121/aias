@@ -19,9 +19,9 @@ const categories = [
   { id: "apps", label: "應用", capabilities: [] },
 ] as const;
 type Category = typeof categories[number]["id"];
-type Props = { applications: Application[] | null; onStartApp: (app: Application) => void; onStopApp: (id: string) => void; onUninstallApp: (id: string) => Promise<void>; onEditApp: (id: string) => void; recipes: Recipe[]; status: Status | null; busy: boolean; active: boolean; onPreview: (recipe: Recipe) => void; onUse: (id: string) => void };
+type Props = { applications: Application[] | null; onStartApp: (app: Application) => void; onStopApp: (id: string) => void; onUninstallApp: (id: string) => Promise<void>; recipes: Recipe[]; status: Status | null; busy: boolean; active: boolean; onPreview: (recipe: Recipe) => void; onUse: (id: string) => void };
 
-export function CatalogBrowser({ applications, onStartApp, onStopApp, onUninstallApp, onEditApp, recipes, status, busy, active, onPreview, onUse }: Props) {
+export function CatalogBrowser({ applications, onStartApp, onStopApp, onUninstallApp, recipes, status, busy, active, onPreview, onUse }: Props) {
   const [category, setCategory] = useState<Category>("all");
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
@@ -52,7 +52,7 @@ export function CatalogBrowser({ applications, onStartApp, onStopApp, onUninstal
         {categories.filter(item => item.id !== "apps" || applications !== null).map(item => <Button key={item.id} variant={category === item.id ? "secondary" : "ghost"} aria-pressed={category === item.id} onClick={() => { setCategory(item.id); setVisibleCount(24); }}>{item.label}</Button>)}
       </div>
     </div>
-    {applications && (category === "apps" || category === "all") && <Applications apps={applications} query={query} busy={busy} onStart={onStartApp} onStop={onStopApp} onUninstall={onUninstallApp} onEdit={onEditApp} />}
+    {applications && (category === "apps" || category === "all") && <Applications apps={applications} query={query} busy={busy} onStart={onStartApp} onStop={onStopApp} onUninstall={onUninstallApp} />}
     {category !== "apps" && available.length > 0 && <section className="space-y-4" aria-label="可安裝模型">
       <div className="grid gap-4 md:grid-cols-2">{available.slice(0, visibleCount).map(recipe => {
         const deployment = status?.deployments.find(d => d.recipe_id === recipe.id);

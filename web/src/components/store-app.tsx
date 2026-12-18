@@ -14,30 +14,28 @@ import { Workspace } from "@/components/workspace";
 import { ApplicationProgress } from "@/components/applications";
 import { applicationPage, installedItems, type Application } from "@/lib/applications";
 import { JobBanner } from "@/components/job-banner";
-import { MakeApp } from "@/components/make-app";
-import { orderDeployments, workspaceMode, workspaceModes, type WorkspaceMode } from "@/lib/model-launch";
+import { orderDeployments, workspaceMode } from "@/lib/model-launch";
 import { api, post, mib, errorMessage, type Job, type Recipe, type Status, type Plan, offlineMessage, Unreachable } from "@/lib/api";
 
 const views = {
   store: { title: "商店" },
   mine: { title: "我的" },
-  make: { title: "製作" },
+  chat: { title: "聊天" },
+  image: { title: "圖片" },
+  audio: { title: "音訊" },
 } as const;
 type View = keyof typeof views;
-type MakeMode = "app" | WorkspaceMode;
-const makeModes: {id: MakeMode; label: string}[] = [{id: "app", label: "應用"}, ...workspaceModes.map(mode => ({id: mode.id, label: mode.label}))];
-/** Page addresses, old ones included: #models and #status were merged into My (#mine), #workspace into Make (#make). */
-const addresses: Record<string, View> = {store: "store", mine: "mine", make: "make", models: "mine", status: "mine", workspace: "make"};
+/** Page addresses, old ones included: #models and #status were merged into My (#mine); #workspace and #make (the removed app builder) open Chat. */
+const addresses: Record<string, View> = {store: "store", mine: "mine", chat: "chat", image: "image", audio: "audio", models: "mine", status: "mine", workspace: "chat", make: "chat"};
 
 export function StoreApp() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [view, setView] = useState<View>("store");
-  const [makeMode, setMakeMode] = useState<MakeMode>("app");
   const go = useCallback((next: View) => { setView(next); if (window.location.hash !== `#${next}`) window.history.pushState(null, "", `#${next}`); window.scrollTo({ top: 0 }); }, []);
   useEffect(() => {
-    const follow = () => { const hash = window.location.hash.slice(1); const next = addresses[hash]; if (!next) return; setView(next); if (hash === "workspace") setMakeMode("chat"); if (hash !== next) window.history.replaceState(null, "", `#${next}`); };
+    const follow = () => { const hash = window.location.hash.slice(1); const next = addresses[hash]; if (!next) return; setView(next); if (hash !== next) window.history.replaceState(null, "", `#${next}`); };
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   }, []);
@@ -53,7 +51,6 @@ export function StoreApp() {
   const [updatedAt, setUpdatedAt] = useState(0);
   const [applications, setApplications] = useState<Application[] | null>(null);
   const [startedApps, setStartedApps] = useState<ReadonlySet<string>>(new Set());
-  const [editing, setEditing] = useState<{id?: string; at: number}>({at: 0});
   const refreshing = useRef(false);
   const catalogCache = useRef<{at: number; recipes: Recipe[]}>({at: 0, recipes: []});
   const legacyPlans = useRef<{at: number; signature: string; values: Record<string, string>}>({at: 0, signature: "", values: {}});
@@ -90,7 +87,7 @@ export function StoreApp() {
       try {
         // Discard obsolete launcher links without accepting a management key.
         const address = addresses[window.location.hash.slice(1)];
-        if (address) { setView(address); if (window.location.hash === "#workspace") setMakeMode("chat"); }
+        if (address) setView(address);
         if (window.location.hash) window.history.replaceState(null, "", address ? `#${address}` : window.location.pathname);
         const session = await api<{ authenticated: boolean }>("session");
         if (live) setAuthenticated(session.authenticated);
@@ -163,7 +160,7 @@ export function StoreApp() {
   function openWorkspace(id: string) {
     setPreferredModel(status?.deployments.find(model => model.recipe_id === id)?.alias ?? id);
     const model = status?.deployments.find(item => item.alias === id || item.recipe_id === id) ?? recipes.find(recipe => recipe.id === id);
-    setWorkspaceRequest(value => value + 1); setMakeMode(workspaceMode(model)); go("make");
+    setWorkspaceRequest(value => value + 1); go(workspaceMode(model));
   }
   function followLaunch(job: Job) {
     setStatus(previous => previous ? { ...previous, jobs: [job, ...previous.jobs.filter(item => item.job_id !== job.job_id)] } : previous);
@@ -173,11 +170,10 @@ export function StoreApp() {
   const modelEndpoint = (alias: string) => status?.domain ? `https://${alias}.${status.domain}/v1` : `${typeof window !== "undefined" ? window.location.origin : ""}/v1`;
 
   const managed = installedItems(orderDeployments(status?.deployments ?? []), applications ?? []);
-  const editApplication = (id: string) => { setEditing({id, at: Date.now()}); setMakeMode("app"); go("make"); };
-  const appActions = {busy, onEdit: editApplication, onStart: (app: Application) => { void startApplication(app); }, onStop: (id: string) => { void action(() => post(`apps/${id}/stop`)); }, onUninstall: uninstallApplication};
+  const appActions = {busy, onStart: (app: Application) => { void startApplication(app); }, onStop: (id: string) => { void action(() => post(`apps/${id}/stop`)); }, onUninstall: uninstallApplication};
   const current = views[view];
   return <TaskShell title={current.title} centered={!authenticated} lang="zh-TW" wide actions={<>
-    {authenticated && (Object.entries(views) as [View, typeof views[View]][]).map(([id, item]) => <button key={id} type="button" className={cornerLink} aria-current={view === id ? "page" : undefined} onClick={() => { if (id === "make" && view === "make" && makeMode === "app") setEditing({at: Date.now()}); go(id); }}>{item.title}</button>)}
+    {authenticated && (Object.entries(views) as [View, typeof views[View]][]).map(([id, item]) => <button key={id} type="button" className={cornerLink} aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>{item.title}</button>)}
   </>}>
     {error && <div role="alert" className="mb-6 flex items-start justify-between gap-4 rounded-xl border p-4 text-sm"><p className="min-w-0 break-words">{error}</p><Button variant="ghost" size="icon-sm" aria-label="關閉訊息" onClick={() => setError("")}><X /></Button></div>}
     {authenticated === null ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />連線中</p> : !authenticated ? <form className="mx-auto w-full max-w-sm space-y-5" onSubmit={e => { e.preventDefault(); void action(async () => { await post("session", { username, password }); setPassword(""); setAuthenticated(true); }); }}>
@@ -186,14 +182,10 @@ export function StoreApp() {
       <label className="block space-y-2"><span className="text-sm">密碼</span><Input name="password" autoComplete="current-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
       <Button type="submit" disabled={busy || !username || !password} className="w-full">{busy ? "登入中" : "登入"}</Button>
     </form> : <>
-      {view !== "make" && <ApplicationProgress apps={applications ?? []} started={startedApps} onDismiss={id => setStartedApps(ids => { const next = new Set(ids); next.delete(id); return next; })} />}
+      <ApplicationProgress apps={applications ?? []} started={startedApps} onDismiss={id => setStartedApps(ids => { const next = new Set(ids); next.delete(id); return next; })} />
       <JobBanner status={status} recipes={recipes} now={updatedAt} onUse={openWorkspace} onModels={() => go("mine")} onCancel={id => void action(() => api(`jobs/${id}`, { method: "DELETE" }))} />
-      <div hidden={view !== "make"} className="space-y-6">
-        <div className="flex gap-1" aria-label="製作類型">{makeModes.map(mode => <Button key={mode.id} variant={makeMode === mode.id ? "secondary" : "ghost"} aria-pressed={makeMode === mode.id} onClick={() => setMakeMode(mode.id)}>{mode.label}</Button>)}</div>
-        <div hidden={makeMode !== "app"}><MakeApp key={editing.at} editing={editing} onChanged={() => void refresh()} apps={(applications ?? []).filter(app => app.made)} actions={appActions} /></div>
-        {makeMode !== "app" && <Workspace status={status} recipes={recipes} mode={makeMode} preferredModel={preferredModel} request={workspaceRequest} onStore={() => go("store")} onModels={() => go("mine")} onRefresh={refresh} />}
-      </div>
-      <div hidden={view !== "store"}><CatalogBrowser applications={applications} onStartApp={app => void startApplication(app)} onStopApp={id => void action(() => post(`apps/${id}/stop`))} onUninstallApp={uninstallApplication} onEditApp={editApplication} recipes={recipes} status={status} busy={busy} active={view === "store"} onPreview={recipe => void preview(recipe)} onUse={openWorkspace} /></div>
+      {(view === "chat" || view === "image" || view === "audio") && <Workspace status={status} recipes={recipes} mode={view} preferredModel={preferredModel} request={workspaceRequest} onStore={() => go("store")} onModels={() => go("mine")} onRefresh={refresh} />}
+      <div hidden={view !== "store"}><CatalogBrowser applications={applications} onStartApp={app => void startApplication(app)} onStopApp={id => void action(() => post(`apps/${id}/stop`))} onUninstallApp={uninstallApplication} recipes={recipes} status={status} busy={busy} active={view === "store"} onPreview={recipe => void preview(recipe)} onUse={openWorkspace} /></div>
       {view === "mine" && <Mine status={status} connected={connected} items={managed.map(item => item.kind === "application" ? {kind: "application" as const, id: item.id, app: item.app} : {kind: "model" as const, id: item.id, model: item.model})} appActions={appActions} endpoint={modelEndpoint} onError={setError} onUse={openWorkspace} onPreview={id => { const recipe = recipes.find(r => r.id === id); if (recipe) void preview(recipe); }} onModelAction={work => void action(work)} empty={<Empty onStore={() => go("store")} />} onLogout={() => void action(async () => { await api("session", { method: "DELETE" }); setAuthenticated(false); setStatus(null); setConnected(null); setApplications(null); }, false)} />}
     </>}
 
