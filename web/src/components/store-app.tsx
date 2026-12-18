@@ -33,6 +33,10 @@ export function StoreApp() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [view, setView] = useState<View>("store");
+  // Workspace stays mounted (hidden) on Store and My, so a streaming reply and the drafts survive a page change.
+  const [workspaceView, setWorkspaceView] = useState<"chat" | "image" | "audio">("chat");
+  const onWorkspace = view === "chat" || view === "image" || view === "audio";
+  if (onWorkspace && workspaceView !== view) setWorkspaceView(view);
   const go = useCallback((next: View) => { setView(next); if (window.location.hash !== `#${next}`) window.history.pushState(null, "", `#${next}`); window.scrollTo({ top: 0 }); }, []);
   useEffect(() => {
     const follow = () => { const hash = window.location.hash.slice(1); const next = addresses[hash]; if (!next) return; setView(next); if (hash !== next) window.history.replaceState(null, "", `#${next}`); };
@@ -184,7 +188,7 @@ export function StoreApp() {
     </form> : <>
       <ApplicationProgress apps={applications ?? []} started={startedApps} onDismiss={id => setStartedApps(ids => { const next = new Set(ids); next.delete(id); return next; })} />
       <JobBanner status={status} recipes={recipes} now={updatedAt} onUse={openWorkspace} onModels={() => go("mine")} onCancel={id => void action(() => api(`jobs/${id}`, { method: "DELETE" }))} />
-      {(view === "chat" || view === "image" || view === "audio") && <Workspace status={status} recipes={recipes} mode={view} preferredModel={preferredModel} request={workspaceRequest} onStore={() => go("store")} onModels={() => go("mine")} onRefresh={refresh} />}
+      <div className={onWorkspace ? "flex min-h-0 flex-1 flex-col" : "hidden"}><Workspace status={status} recipes={recipes} mode={onWorkspace ? view : workspaceView} preferredModel={preferredModel} request={workspaceRequest} onStore={() => go("store")} onModels={() => go("mine")} onRefresh={refresh} /></div>
       <div hidden={view !== "store"}><CatalogBrowser applications={applications} onStartApp={app => void startApplication(app)} onStopApp={id => void action(() => post(`apps/${id}/stop`))} onUninstallApp={uninstallApplication} recipes={recipes} status={status} busy={busy} active={view === "store"} onPreview={recipe => void preview(recipe)} onUse={openWorkspace} /></div>
       {view === "mine" && <Mine status={status} connected={connected} items={managed.map(item => item.kind === "application" ? {kind: "application" as const, id: item.id, app: item.app} : {kind: "model" as const, id: item.id, model: item.model})} appActions={appActions} endpoint={modelEndpoint} onError={setError} onUse={openWorkspace} onPreview={id => { const recipe = recipes.find(r => r.id === id); if (recipe) void preview(recipe); }} onModelAction={work => void action(work)} empty={<Empty onStore={() => go("store")} />} onLogout={() => void action(async () => { await api("session", { method: "DELETE" }); setAuthenticated(false); setStatus(null); setConnected(null); setApplications(null); }, false)} />}
     </>}
