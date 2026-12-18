@@ -15,18 +15,8 @@ export function launchAllowed(url: string, id: string, location: {hostname: stri
   const target = new URL(url);
   return target.hostname === `app-${id}.${location.hostname}` && target.protocol === "https:" || target.hostname === "127.0.0.1" && ["127.0.0.1", "localhost"].includes(location.hostname) && target.protocol === "http:";
 }
-const cpuReasons: Record<string, string> = {
-  "no-gpu": "這台電腦沒有可用的 NVIDIA 顯示卡",
-  "gpu-full": "顯示卡記憶體被模型占滿",
-  "no-framework": "這個應用不用模型運算",
-  "app-chose-cpu": "應用自己的程式指定用 CPU",
-  "gpu-lost": "顯示卡暫時無法使用，重新啟動應用再試",
-  "no-gpu-build": "應用指定的套件版本沒有顯示卡版",
-};
 /** Where a running app computes, as the app itself reports it. Unknown until it runs. */
 export function deviceLabel(app: Pick<Application, "phase" | "device" | "device_reason">) {
   if (app.phase !== "ready" || !app.device) return "";
-  if (app.device === "gpu") return "用顯示卡";
-  const reason = app.device_reason ? cpuReasons[app.device_reason] : undefined;
-  return reason ? `用 CPU（${reason}）` : "用 CPU";
+  return app.device === "gpu" ? "GPU" : "CPU";
 }
