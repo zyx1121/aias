@@ -19,26 +19,11 @@ The CUDA application image carries the CUDA 12 build of torch (2.8.0+cu128) and 
 - **Shared VRAM**: the gateway reports the GPU apps' total with `PUT /api/v1/applications/gpu`. The model service counts it as reserved and saves it as `applications-gpu.json` in its state directory, so a restarted service plans around the apps before the next report. An app that reports CPU reserves nothing.
 - **Models first**: when a model start needs memory that idle GPU apps hold, the plan sets `yield_apps` and the gateway restarts those apps on CPU (reason `gpu-full`) before the start. An app serving a request keeps the GPU.
 - **Limits**: the 4 GiB memory limit stays. A picture over 25 MP on GPU, or 12.5 MP on CPU, is refused at once (`workers/guard.py`). An app the kernel killed for memory starts again, at most once per 10 minutes.
-- **Page**: a running app shows 用顯示卡, or 用 CPU with the reason, from what the app reports in `/health`.
+- **Page**: a running app shows GPU or CPU, from what the app reports in `/health`.
 
-## Make an application
+## The store's look
 
-A signed-in person describes an app in one sentence on the store's Make page. The gateway asks the writer model for one Gradio `app.py`, checks that its interface builds in a container with no network, and on failure sends the error back to the writer once. The app is then stored under the gateway state (`made/<id>.json`), prepared with no network and started like any other application. A later sentence changes the same app; the writer sees the earlier requests and the current source.
-
-A made app is a front end. Its back end is the store's chat model: the app imports `store.ask` or `store.stream`, which call `store:8080` on its own internal network. The door answers there, accepts only `POST /v1/chat/completions`, one request at a time, at most 1,024 output tokens, and forwards it to the model with the store's inference key. The app never holds a key and has no other route out. When the model is stopped, the app shows that it must be started; the store's GPU admission is unchanged.
-
-Gateway configuration:
-
-| Field | Meaning |
-| --- | --- |
-| `writer` | `{kind: "anthropic" \| "openai", url, model}`. The key is the `AIAS_WRITER_KEY` environment variable, or the file at `keyFile`, readable only by the service account. Without it the Make page reports that no writer is set up. |
-| `model` | `{name}` uses the store's own model through the control plane on `aias_default`. `{name, url, extra}` sends to another OpenAI-compatible endpoint, with its key in `AIAS_MODEL_KEY` or the file at `keyFile`. |
-
-The writer runs only while an app is made or changed. Nothing an app's user types is sent to it.
-
-### The store's look
-
-Every application is mounted with the store's look from `workers/kit.py`: the same colours, corners, type sizes and fonts as the web store (ui.zyx.tw tokens), light only, with Gradio's footer removed. The dark values repeat the light ones, so a dark system setting changes nothing. Inter and Noto Sans TC are baked into the image and served by each app under `/aias-kit`, because apps have no network. Made apps never set a theme; the writer is told so. An original Space that brings its own theme or css keeps it and only stays light.
+Every application is mounted with the store's look from `workers/kit.py`: the same colours, corners, type sizes and fonts as the web store (ui.zyx.tw tokens), light only, with Gradio's footer removed. The dark values repeat the light ones, so a dark system setting changes nothing. Inter and Noto Sans TC are baked into the image and served by each app under `/aias-kit`, because apps have no network. An original Space that brings its own theme or css keeps it and only stays light.
 
 ## Routing and authentication
 

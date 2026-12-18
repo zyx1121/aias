@@ -38,7 +38,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\AIAS Stor
 
 An Intel host never downloads the CUDA image: its applications cannot use CUDA.
 
-`install-apps.ps1` rewrites only the keys it owns in `C:\ProgramData\aias\applications.json` (`port`, `domain`, `upstreamPort`, `state`, `root`, `distro`, `image`). It keeps the others (`writer`, `model`, `gpu`) and saves the previous file as `applications.json.bak`.
+`install-apps.ps1` rewrites only the keys it owns in `C:\ProgramData\aias\applications.json` (`port`, `domain`, `upstreamPort`, `state`, `root`, `distro`, `image`). It keeps the others (such as `gpu`) and saves the previous file as `applications.json.bak`.
 
 For unattended installation, install the files and then provision under the Windows account that owns the WSL distro:
 
