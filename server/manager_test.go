@@ -482,3 +482,109 @@ func TestPlanCountsOnlyIdleApplications(t *testing.T) {
 		t.Fatalf("restarted service lost the idle figure: %d %d", again.appVRAM, again.appIdle)
 	}
 }
+
+func TestReconcileRestartsDeploymentRestoreCouldNotStop(t *testing.T) {
+	d := &fakeDriver{stopError: true}
+	m := testManager(t, d)
+	addDeployment(m, "qwen35", "stopped")
+	m.deployments["qwen35"].Desired = true
+	m.Restore(context.Background())
+	if m.deployments["qwen35"].Phase != "unhealthy" {
+		t.Fatalf("phase = %s", m.deployments["qwen35"].Phase)
+	}
+	// The first pass only schedules the retry; the engine may still be starting.
+	m.Reconcile(context.Background())
+	if len(d.started) != 0 {
+		t.Fatal("retried before the delay")
+	}
+	d.mu.Lock()
+	d.stopError = false
+	d.mu.Unlock()
+	m.mu.Lock()
+	if _, owed := m.retries["qwen35"]; !owed {
+		t.Fatal("Restore did not record the start it owes")
+	}
+	m.retries["qwen35"] = restoreRetry{next: time.Now().Add(-time.Second)}
+	m.mu.Unlock()
+	m.Reconcile(context.Background())
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		m.mu.Lock()
+		phase := m.deployments["qwen35"].Phase
+		m.mu.Unlock()
+		if phase == "ready" {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.deployments["qwen35"].Phase != "ready" || !m.deployments["qwen35"].Desired {
+		t.Fatalf("not restarted: %+v", *m.deployments["qwen35"])
+	}
+}
+
+func TestReconcileLeavesUnownedUnhealthyAlone(t *testing.T) {
+	d := &fakeDriver{}
+	m := testManager(t, d)
+	addDeployment(m, "qwen35", "unhealthy")
+	m.deployments["qwen35"].Desired = true
+	m.Reconcile(context.Background())
+	if len(d.stopped) != 0 || len(d.started) != 0 {
+		t.Fatalf("touched a deployment Restore did not own: stopped %v started %v", d.stopped, d.started)
+	}
+}
+
+func TestReconcileRetriesFailedRestoreStartUntilAPersonStops(t *testing.T) {
+	d := &fakeDriver{}
+	m := testManager(t, d)
+	addDeployment(m, "qwen35", "stopped")
+	m.deployments["qwen35"].Desired = true
+	m.Restore(context.Background())
+	waitPhase := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			m.mu.Lock()
+			phase := m.deployments["qwen35"].Phase
+			m.mu.Unlock()
+			if phase == want {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatalf("phase never became %s", want)
+	}
+	waitPhase("ready")
+	// The engine fails after the restart: the start the service owed failed.
+	// (retryRestores is called directly: the fake driver discovers no runtime.)
+	m.mu.Lock()
+	m.deployments["qwen35"].Phase = "error"
+	m.deployments["qwen35"].Desired = false
+	m.retries["qwen35"] = restoreRetry{next: time.Now().Add(-time.Second)}
+	m.mu.Unlock()
+	m.retryRestores(context.Background())
+	waitPhase("ready")
+	m.retryRestores(context.Background())
+	m.mu.Lock()
+	_, owed := m.retries["qwen35"]
+	m.mu.Unlock()
+	if owed {
+		t.Fatal("retry kept after the deployment was ready")
+	}
+	// A person's stop ends the retries.
+	m.mu.Lock()
+	m.retries["qwen35"] = restoreRetry{next: time.Now().Add(-time.Second)}
+	m.mu.Unlock()
+	j, err := m.Stop("qwen35")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitJob(t, m, j)
+	m.retryRestores(context.Background())
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.deployments["qwen35"].Phase != "stopped" {
+		t.Fatalf("restarted after a person stopped it: %s", m.deployments["qwen35"].Phase)
+	}
+}

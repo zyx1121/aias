@@ -82,6 +82,31 @@ test("health failure keeps a reservation until container cleanup is confirmed", 
   assert.equal(f.manager.entries.has("magicprompt"), false);
 });
 
+test("an app whose container was lost starts again by itself once Docker answers", async t => {
+  const f = fixture(t); await f.manager.restore(); await f.manager.start("magicprompt");
+  await until(() => f.manager.entries.get("magicprompt")!.phase === "ready");
+  const now = Date.now; let clock = now(); Date.now = () => clock; t.after(() => { Date.now = now; });
+  f.healthy(false);
+  f.engine.stop = async () => {throw new Error("daemon unavailable");};
+  for (let i = 0; i < 3; i++) await f.manager.reconcile();
+  assert.equal(f.manager.entries.get("magicprompt")!.phase, "stopping");
+  // Docker is back, but the retry waits for its time.
+  f.engine.stop = async () => {}; f.healthy(true);
+  await f.manager.reconcile();
+  assert.equal(f.manager.entries.get("magicprompt")!.phase, "stopping");
+  clock += 31_000; await f.manager.reconcile();
+  await until(() => f.manager.entries.get("magicprompt")!.phase === "ready");
+  assert.equal(f.manager.entries.get("magicprompt")!.desired, true);
+  await f.manager.reconcile();
+  // A person's stop ends the retries.
+  f.healthy(false);
+  for (let i = 0; i < 3; i++) await f.manager.reconcile();
+  assert.equal(f.manager.entries.get("magicprompt")!.phase, "error");
+  await f.manager.stop("magicprompt");
+  clock += 31_000; await f.manager.reconcile();
+  assert.equal(f.manager.entries.get("magicprompt")!.phase, "stopped");
+});
+
 test("restart removes owned stale containers before accepting starts and preserves desired state", async t => {
   const f = fixture(t);
   writeFileSync(join(f.state, "applications.json"), JSON.stringify([{id: "magicprompt", desired: true, installed: true, version: "2", phase: "ready"}]));

@@ -37,6 +37,84 @@ func (m *Manager) recoverRuntime(alias string) error {
 	return errors.Join(err, m.saveLocked())
 }
 
+type restoreRetry struct {
+	next  time.Time
+	tries int
+}
+
+// Restore owes a start to every deployment that was running before this service restarted.
+// One that does not come back (its engine still starting after a Docker restart, a stop that
+// could not be confirmed, a refused or failed start) is tried again after 30 s, then 60 s,
+// 120 s and so on, at most every 10 minutes, 8 times. A person's stop or start ends it.
+const (
+	restoreRetryDelay = 30 * time.Second
+	restoreRetries    = 8
+)
+
+// retryRestore stops a deployment that may still hold resources and, once the stop is
+// confirmed, starts it again.
+func (m *Manager) retryRestore(ctx context.Context, alias string) {
+	m.ops.Lock()
+	m.mu.Lock()
+	d := m.deployments[alias]
+	if d == nil || !d.Installed || d.Active > 0 || (d.Phase != "unhealthy" && d.Phase != "stopped" && d.Phase != "error") {
+		m.mu.Unlock()
+		m.ops.Unlock()
+		return
+	}
+	r, _ := m.recipeByID(d.RecipeID)
+	runtime := d.Runtime
+	runtime.Alias = alias
+	m.mu.Unlock()
+	stopCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	err := m.driver.Stop(stopCtx, r, runtime)
+	cancel()
+	m.mu.Lock()
+	if err != nil {
+		d.Error = err.Error()
+	} else {
+		d.Phase = "stopped"
+		d.Error = ""
+		d.Runtime = Runtime{}
+	}
+	m.mu.Unlock()
+	m.ops.Unlock()
+	if err == nil {
+		m.Start(alias, nil)
+	}
+}
+
+// retryRestores starts again what Restore could not bring back, when its time has come.
+func (m *Manager) retryRestores(ctx context.Context) {
+	m.mu.Lock()
+	now := time.Now()
+	busy := map[string]bool{}
+	for _, j := range m.jobs {
+		if j.State == "running" {
+			busy[j.Alias] = true
+		}
+	}
+	var due []string
+	for alias, retry := range m.retries {
+		d := m.deployments[alias]
+		if d == nil || !d.Installed || d.Phase == "ready" || retry.tries >= restoreRetries {
+			delete(m.retries, alias)
+			continue
+		}
+		if m.restoring || busy[alias] || now.Before(retry.next) || (d.Phase != "unhealthy" && d.Phase != "stopped" && d.Phase != "error") {
+			continue
+		}
+		retry.tries++
+		retry.next = now.Add(min(restoreRetryDelay<<retry.tries, 10*time.Minute))
+		m.retries[alias] = retry
+		due = append(due, alias)
+	}
+	m.mu.Unlock()
+	for _, alias := range due {
+		m.retryRestore(ctx, alias)
+	}
+}
+
 func (m *Manager) Reconcile(ctx context.Context) {
 	m.mu.Lock()
 	var entries []Deployment
@@ -61,4 +139,5 @@ func (m *Manager) Reconcile(ctx context.Context) {
 			}
 		}
 	}
+	m.retryRestores(ctx)
 }
