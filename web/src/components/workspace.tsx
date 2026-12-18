@@ -31,6 +31,9 @@ export function Workspace({ status, recipes, mode, preferredModel, request, onSt
 
 type Message = { role: "user" | "assistant"; text: string; image?: string; reasoning?: string };
 
+/** Model output never loads images by itself: an image becomes a link the reader opens. */
+const markdownParts = { img: ({ src, alt }: { src?: string | Blob; alt?: string }) => typeof src === "string" && /^https?:/.test(src) ? <a href={src} target="_blank" rel="noopener noreferrer" className="underline">{alt || src}</a> : <span>{alt}</span> };
+
 function Chat({ model, picker }: { model: WorkspaceModel; picker: ReactNode }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [prompt, setPrompt] = useState("");
@@ -91,7 +94,7 @@ function Chat({ model, picker }: { model: WorkspaceModel; picker: ReactNode }) {
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-3"><div className="min-w-0 flex-1">{picker}</div><div className="flex gap-1"><Button size="sm" variant={thinking ? "secondary" : "ghost"} aria-pressed={thinking} disabled={busy} onClick={() => setThinking(!thinking)}>深入思考</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => { setMessages([]); setError(""); }}><Plus />新對話</Button></div></div>
     <div ref={list} onScroll={e => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; }} className="min-h-0 flex-1 space-y-7 overflow-y-auto overscroll-contain rounded-xl border p-4 sm:p-6" aria-live="polite" aria-busy={busy}>
       {!messages.length && <div className="py-14 text-center"><h2 className="text-2xl font-medium">想聊些什麼？</h2><p className="mt-3 text-sm text-muted-foreground">與 {model.title} 開始對話。</p></div>}
-      {messages.map((m, i) => <article key={i} className="space-y-3"><p className="text-xs font-medium text-muted-foreground">{m.role === "user" ? "你" : model.title}</p>{m.image && <Image src={m.image} alt="你上傳的圖片" width={256} height={256} unoptimized className="max-h-56 w-auto rounded-lg object-contain" />}{m.reasoning && <details className="rounded-lg border px-3 py-2 text-sm text-muted-foreground"><summary className="cursor-pointer">思考過程</summary><div className="markdown mt-3"><Markdown remarkPlugins={[remarkGfm]}>{m.reasoning}</Markdown></div></details>}<div className="markdown break-words text-sm"><Markdown remarkPlugins={[remarkGfm]}>{m.text}</Markdown></div>{busy && i === messages.length - 1 && !m.text && <LoaderCircle className="size-4 animate-spin" aria-label="模型正在回應" />}</article>)}
+      {messages.map((m, i) => <article key={i} className="space-y-3"><p className="text-xs font-medium text-muted-foreground">{m.role === "user" ? "你" : model.title}</p>{m.image && <Image src={m.image} alt="你上傳的圖片" width={256} height={256} unoptimized className="max-h-56 w-auto rounded-lg object-contain" />}{m.reasoning && <details className="rounded-lg border px-3 py-2 text-sm text-muted-foreground"><summary className="cursor-pointer">思考過程</summary><div className="markdown mt-3"><Markdown remarkPlugins={[remarkGfm]} components={markdownParts}>{m.reasoning}</Markdown></div></details>}<div className="markdown break-words text-sm"><Markdown remarkPlugins={[remarkGfm]} components={markdownParts}>{m.text}</Markdown></div>{busy && i === messages.length - 1 && !m.text && <LoaderCircle className="size-4 animate-spin" aria-label="模型正在回應" />}</article>)}
     </div>
     {error && <p role="alert" className="shrink-0 text-sm">{error}</p>}
     <form onSubmit={e => { e.preventDefault(); void submit(); }} className="shrink-0 space-y-3 rounded-xl border p-3">
