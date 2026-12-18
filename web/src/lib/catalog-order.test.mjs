@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 const source = readFileSync(new URL("./catalog-order.ts", import.meta.url), "utf8");
 const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
-const { orderRecipes, orderHubModels, hubCompatibility, hubCandidates, compatibilityMessage } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+const { orderRecipes, orderHubModels, hubCompatibility, hubCandidates, compatibilityMessage, searchAfterEdit } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 
 const recipe = (id, memory=3000) => ({ id, title: id, hf_repo: `publisher/${id}`, engine: "vllm", vram_mib: memory, ram_mib: memory, maturity: "experimental" });
 test("running and usable models precede models needing memory or a different machine", () => {
@@ -74,4 +74,10 @@ test("batch failures stay available in full browsing and leave the candidate vie
   assert.deepEqual(hubCandidates(models,[recipe("passed")]).map(m=>m.id),["publisher/passed","publisher/retry","new"]);
   assert.equal(orderHubModels(models,[recipe("passed")],{deployments:[],availability:{passed:"fits"}}).at(-1).id,"publisher/failed");
   assert.equal(hubCandidates(models,[recipe("failed")]).length,4);
+});
+
+test("clearing the search field drops the old search", () => {
+  assert.equal(searchAfterEdit("", "qwen4"), "");
+  assert.equal(searchAfterEdit("   ", "qwen4"), "");
+  assert.equal(searchAfterEdit("qwen", "qwen4"), "qwen4");
 });

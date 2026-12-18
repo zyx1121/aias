@@ -68,3 +68,8 @@ export function compatibilityMessage(reason: string): string {
   if (/temporarily|rate limit|unavailable/i.test(reason)) return "暫時無法取得模型資料";
   return "相容性待確認";
 }
+
+/** The store search after the field changes: an empty field shows every model again; other edits apply on Enter. */
+export function searchAfterEdit(draft: string, query: string): string {
+  return draft.trim() ? query : "";
+}
