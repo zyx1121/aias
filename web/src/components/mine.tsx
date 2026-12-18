@@ -10,7 +10,7 @@ import { inferenceCommand } from "@/lib/inference-command";
 import { applicationBusy, applicationPage, applicationPhases, deviceLabel, type Application } from "@/lib/applications";
 import { api, bytes, errorMessage, mib, phaseLabels, post, type Deployment, type Hardware, type Status } from "@/lib/api";
 
-type AppActions = {busy: boolean; onEdit?: (id: string) => void; onStart: (app: Application) => void; onStop: (id: string) => void; onUninstall: (id: string) => Promise<void>};
+type AppActions = {busy: boolean; onStart: (app: Application) => void; onStop: (id: string) => void; onUninstall: (id: string) => Promise<void>};
 type Item = {kind: "model"; id: string; model: Deployment} | {kind: "application"; id: string; app: Application};
 type Props = {
   status: Status | null;
@@ -108,13 +108,13 @@ function Row({item, appActions, endpoint, onError, onUse, onPreview, onModelActi
       {d.ready && <Button size="sm" onClick={() => onUse(d.alias)}>使用</Button>}
     </> : <Button size="sm" disabled={appActions.busy || busyState} onClick={() => onPreview(d.recipe_id)}>{d.installed ? "啟動" : "重試安裝"}</Button>;
   } else {
-    const app = item.app; const {busy, onEdit, onStart, onStop} = appActions;
+    const app = item.app; const {busy, onStart, onStop} = appActions;
     title = app.title; busyState = applicationBusy(app); state = app.error ? applicationPhases.error : applicationPhases[app.phase] ?? app.phase;
     failure = app.error ?? "";
     detail = [kind, app.made ? "你做的" : "", deviceLabel(app), mib(app.ram_mib)].filter(Boolean).join("，");
     actions = <>
       {(app.installed || app.phase === "error") && !busyState && app.phase !== "ready" && <Button variant="ghost" size="icon-sm" className="pointer-coarse:-my-1.5 pointer-coarse:size-10" disabled={busy} aria-label={`移除 ${app.title}`} onClick={() => setRemoving(true)}><Trash2 /></Button>}
-      {app.made && onEdit && !busyState && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onEdit(app.id)}>修改</Button>}
+      
       {app.phase === "ready" ? <><Button size="sm" variant="outline" aria-label={`停止 ${app.title}`} disabled={busy || app.active_requests > 0} onClick={() => onStop(app.id)}><Square />停止</Button><a href={applicationPage(app.id)} target="_blank" rel="noopener noreferrer" className={buttonVariants({size: "sm"})}>開啟<ArrowUpRight /></a></>
         : busyState ? <Button size="sm" variant="outline" disabled={busy || app.phase === "stopping"} onClick={() => onStop(app.id)}>取消</Button>
         : <Button size="sm" disabled={busy} onClick={() => onStart(app)}>{app.installed ? <><Play />啟動</> : <><Download />{app.phase === "error" ? "重試安裝" : "安裝"}</>}</Button>}
