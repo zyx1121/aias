@@ -87,24 +87,6 @@ export function Corner({
   )
 }
 
-/**
- * A transparent 12px backdrop blur fading out over 64px at the viewport edge,
- * under the corners so scrolling content stays behind the shared chrome. Pages that do not scroll leave it off.
- */
-function EdgeFade({ edge }: { edge: "top" | "bottom" }) {
-  return (
-    <div
-      aria-hidden
-      data-slot="corner-edge"
-      data-edge={edge}
-      className={cn(
-        "pointer-events-none fixed inset-x-0 z-40 h-16",
-        edge === "top" ? "top-0" : "bottom-0"
-      )}
-    />
-  )
-}
-
 /*
  * `className` and `style` go on each corner rather than on the <header> or
  * <footer> around them: an entrance animation there would leave a transform
@@ -121,7 +103,7 @@ export function TopCorners({
   label = "zyx.tw",
   markTip = home.startsWith("/") ? "Home" : new URL(home).host,
   nav,
-  fade = false,
+  scrolls = false,
   className,
   style,
 }: {
@@ -130,15 +112,16 @@ export function TopCorners({
   label?: string
   markTip?: React.ReactNode
   nav?: React.ReactNode
-  fade?: boolean
+  /** The page scrolls: the corners sit at its top and scroll away with it. */
+  scrolls?: boolean
   /** On each corner, e.g. an entrance animation or a theme scope. */
   className?: string
   style?: React.CSSProperties
 }) {
+  const corner = cn(scrolls && "absolute", className)
   return (
     <header>
-      {fade && <EdgeFade edge="top" />}
-      <Corner at="top-left" className={className} style={style}>
+      <Corner at="top-left" className={corner} style={style}>
         <CornerTip tip={markTip}>
           <a
             href={home}
@@ -150,7 +133,7 @@ export function TopCorners({
         </CornerTip>
       </Corner>
       {nav && (
-        <Corner at="top-right" className={className} style={style}>
+        <Corner at="top-right" className={corner} style={style}>
           {nav}
         </Corner>
       )}
@@ -166,13 +149,11 @@ export function TopCorners({
 export function BottomCorners({
   links,
   copyrightTip = "Loki",
-  fade = false,
   className,
   style,
 }: {
   links?: React.ReactNode
   copyrightTip?: React.ReactNode
-  fade?: boolean
   /** On each corner, e.g. an entrance animation or a theme scope. */
   className?: string
   style?: React.CSSProperties
@@ -181,7 +162,6 @@ export function BottomCorners({
 
   return (
     <footer>
-      {fade && <EdgeFade edge="bottom" />}
       {links && (
         // Leaves 124 px for the insets, the copyright and a 20 px gap.
         <Corner
