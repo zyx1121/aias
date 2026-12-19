@@ -51,6 +51,10 @@ const (
 	restoreRetries    = 8
 )
 
+// sharedEngine reports whether every deployment of the engine runs in one container.
+// Ollama unloads one model and vLLM has a container per deployment.
+func sharedEngine(engine string) bool { return engine != "ollama" && engine != "vllm" }
+
 // retryRestore stops a deployment that may still hold resources and, once the stop is
 // confirmed, starts it again.
 func (m *Manager) retryRestore(ctx context.Context, alias string) {
@@ -63,6 +67,22 @@ func (m *Manager) retryRestore(ctx context.Context, alias string) {
 		return
 	}
 	r, _ := m.recipeByID(d.RecipeID)
+	if d.Runtime.Container == "" && sharedEngine(r.Engine) {
+		// Stop would fall back to the engine's shared container. If another deployment on
+		// this engine is live or changing, that container is theirs: give the retry up.
+		for other, o := range m.deployments {
+			if other == alias {
+				continue
+			}
+			or, _ := m.recipeByID(o.RecipeID)
+			if or.Engine == r.Engine && o.Phase != "stopped" && o.Phase != "error" {
+				delete(m.retries, alias)
+				m.mu.Unlock()
+				m.ops.Unlock()
+				return
+			}
+		}
+	}
 	runtime := d.Runtime
 	runtime.Alias = alias
 	m.mu.Unlock()
