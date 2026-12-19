@@ -560,6 +560,7 @@ func (m *Manager) Start(alias string, approved []string) (*Job, error) {
 			return nil, errors.New("model already has an operation in progress")
 		}
 	}
+	delete(m.retries, alias)
 	return m.jobLocked("start", alias, func(ctx context.Context, j *Job) error { return m.start(ctx, alias, approved, j) }), nil
 }
 
@@ -595,6 +596,7 @@ func (m *Manager) start(ctx context.Context, alias string, approved []string, j 
 	targets := make([]Deployment, 0, len(p.Evict))
 	for _, a := range p.Evict {
 		other := m.deployments[a]
+		delete(m.retries, a)
 		targets = append(targets, *other)
 		other.Phase = "stopping"
 		other.Desired = false

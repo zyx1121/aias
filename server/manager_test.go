@@ -588,3 +588,49 @@ func TestReconcileRetriesFailedRestoreStartUntilAPersonStops(t *testing.T) {
 		t.Fatalf("restarted after a person stopped it: %s", m.deployments["qwen35"].Phase)
 	}
 }
+
+func TestRetryRestoreLeavesSharedEngineOfAnotherDeployment(t *testing.T) {
+	d := &fakeDriver{}
+	m := testManager(t, d)
+	m.catalog.mu.Lock()
+	m.catalog.entries["img-a"] = Recipe{ID: "img-a", Engine: "image"}
+	m.catalog.entries["img-b"] = Recipe{ID: "img-b", Engine: "image"}
+	m.catalog.mu.Unlock()
+	addDeployment(m, "img-a", "error")
+	addDeployment(m, "img-b", "ready")
+	m.mu.Lock()
+	m.retries["img-a"] = restoreRetry{next: time.Now().Add(-time.Second)}
+	m.mu.Unlock()
+	m.retryRestores(context.Background())
+	d.mu.Lock()
+	stopped, started := len(d.stopped), len(d.started)
+	d.mu.Unlock()
+	if stopped != 0 || started != 0 {
+		t.Fatalf("touched the shared engine: stopped %d, started %d", stopped, started)
+	}
+	m.mu.Lock()
+	_, owed := m.retries["img-a"]
+	m.mu.Unlock()
+	if owed {
+		t.Fatal("retry kept while another deployment uses the engine")
+	}
+}
+
+func TestStartEndsRestoreRetry(t *testing.T) {
+	d := &fakeDriver{}
+	m := testManager(t, d)
+	addDeployment(m, "qwen35", "error")
+	m.mu.Lock()
+	m.retries["qwen35"] = restoreRetry{next: time.Now().Add(time.Hour)}
+	m.mu.Unlock()
+	j, err := m.Start("qwen35", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitJob(t, m, j)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, owed := m.retries["qwen35"]; owed {
+		t.Fatal("retry kept after a person started it")
+	}
+}
