@@ -96,10 +96,12 @@ type Manager struct {
 	appIdle   int
 	resources func() Resources
 	restoring bool
+	// Deployments Restore could not stop: when Reconcile tries again and how often it has.
+	retries map[string]restoreRetry
 }
 
 func NewManager(dir string, driver Driver) (*Manager, error) {
-	m := &Manager{stateDir: dir, driver: driver, deployments: map[string]*Deployment{}, jobs: map[string]*Job{}, restoring: true}
+	m := &Manager{stateDir: dir, driver: driver, deployments: map[string]*Deployment{}, jobs: map[string]*Job{}, restoring: true, retries: map[string]restoreRetry{}}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -199,6 +201,11 @@ func (m *Manager) Restore(ctx context.Context) {
 			m.deployments[d.Alias].Error = err.Error()
 		}
 		m.mu.Unlock()
+		if d.Desired && d.Installed {
+			m.mu.Lock()
+			m.retries[d.Alias] = restoreRetry{next: time.Now().Add(restoreRetryDelay)}
+			m.mu.Unlock()
+		}
 		if err != nil {
 			continue
 		}
@@ -682,6 +689,7 @@ func (m *Manager) Stop(alias string) (*Job, error) {
 	if d.Phase != "ready" && d.Phase != "error" && d.Phase != "unhealthy" {
 		return nil, errors.New("model is not ready to stop")
 	}
+	delete(m.retries, alias)
 	d.Phase = "stopping"
 	d.Desired = false
 	if err := m.saveLocked(); err != nil {

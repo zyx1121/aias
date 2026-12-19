@@ -48,6 +48,8 @@ services:
   ollama:
     image: ollama/ollama:0.32.15
     profiles: [engine]
+    # Comes back with Docker; the MCP server reloads the models it had loaded.
+    restart: unless-stopped
     gpus: all
     volumes:
       - ollama:/root/.ollama

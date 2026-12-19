@@ -13,6 +13,9 @@ export type Options = {state: string; engine: Engine; modelState: () => Promise<
   /** The gateway runs the CPU application image: installed originals keep packages for that image only. */ cpuImage?: boolean;
   /** Tell the model service how much GPU memory applications hold (mib) and how much of it idle, ready ones could give back now (idle), so it plans around them. */ reportVRAM?: (mib: number, idle: number) => Promise<void>};
 const mib = 1024 * 1024;
+/** A lost app is started again after 30 s, then 60 s, 120 s and so on, at most every 10 minutes, 8 times. */
+const lostRetryMs = 30_000;
+const lostRetries = 8;
 const activePhases = new Set<Phase>(["preparing", "dependencies", "downloading", "loading", "ready", "stopping"]);
 
 export class AppManager {
@@ -25,6 +28,8 @@ export class AppManager {
   private reconciling = false;
   private healthFailures = new Map<string, number>();
   private oomRestarts = new Map<string, number>();
+  /** Apps the person wants running whose container was lost (a Docker restart): when to try again and how often it failed. */
+  private lost = new Map<string, {next: number; tries: number}>();
   /** Why each running app was started on CPU, when the store chose CPU for it. */
   private placed = new Map<string, string | undefined>();
   private returnFailures = new Map<string, number>();
@@ -295,14 +300,36 @@ export class AppManager {
         if (failed >= 3) await this.exclusive(async () => {
           if (this.running.get(id) !== runtime || this.entries.get(id)?.phase !== "ready") return;
           this.phase(id, "stopping");
-          try { await this.options.engine.stop(id); this.running.delete(id); await this.reportVRAM(); this.phase(id, "error", "應用服務已中斷，請重新啟動。"); }
+          if (this.entries.get(id)?.desired) this.lost.set(id, {next: Date.now() + lostRetryMs, tries: 0});
+          try { await this.options.engine.stop(id); this.running.delete(id); await this.reportVRAM(); this.phase(id, "error", "應用服務已中斷，正在重新啟動。"); }
           catch { this.phase(id, "stopping", "無法確認容器已停止，請重試停止操作。"); }
         });
       }
+      await this.relaunchLost();
       await this.returnToGPU();
       // The model service keeps the figure in memory: repeat it so a restart of that service relearns it.
       await this.reportVRAM();
     } finally { this.reconciling = false; }
+  }
+  /**
+   * Start lost apps again, waiting longer after each failure, until one is ready or the person
+   * stops it. A container that could not be confirmed stopped is stopped first.
+   */
+  private async relaunchLost() {
+    for (const [id, retry] of this.lost) {
+      const row = this.entries.get(id);
+      if (!row?.desired || !row.installed || row.phase === "ready") { this.lost.delete(id); continue; }
+      if (Date.now() < retry.next || (row.phase !== "error" && row.phase !== "stopping")) continue;
+      if (retry.tries >= lostRetries) { this.lost.delete(id); this.phase(id, row.phase, "應用服務已中斷，請重新啟動。"); continue; }
+      retry.tries++; retry.next = Date.now() + Math.min(lostRetryMs * 2 ** retry.tries, 10 * 60_000);
+      try {
+        if (row.phase === "stopping") await this.exclusive(async () => {
+          if (this.entries.get(id)?.phase !== "stopping" || !this.entries.get(id)?.desired) return;
+          await this.options.engine.stop(id); this.running.delete(id); await this.reportVRAM(); this.phase(id, "error", "應用服務已中斷，正在重新啟動。");
+        });
+        if (this.entries.get(id)?.phase === "error") { console.error(`Application ${id} lost its container; starting it again (try ${retry.tries}).`); await this.start(id); }
+      } catch (error) { if (this.entries.get(id)?.phase === "error") this.phase(id, "error", error instanceof Error ? error.message : "請稍後重試啟動。"); }
+    }
   }
   async close() {
     this.closing = true;

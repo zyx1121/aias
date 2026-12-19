@@ -370,6 +370,11 @@ func (d *DockerDriver) Stop(ctx context.Context, r Recipe, runtime Runtime) erro
 		return nil
 	}
 	if r.Engine == "ollama" {
+		// Ollama restarts with Docker. A container that has just started holds no model
+		// but refuses connections for a moment; wait for it instead of failing the stop.
+		if err := waitHTTP(ctx, "http://ollama:11434/api/version", 30*time.Second); err != nil {
+			return err
+		}
 		resp, err := postJSON(ctx, "http://ollama:11434/api/generate", map[string]any{"model": r.Model, "keep_alive": 0}, time.Minute)
 		if err != nil {
 			return err
